@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star, AlertCircle } from "lucide-react";
+import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star, AlertCircle, Files } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 const FEATURES = [
   { icon: Mic, title: "AI Transcription", desc: "Upload any recording up to 2GB — audio or video" },
+  { icon: Files, title: "Multi-Recording Upload", desc: "Upload up to 3 recordings per session — combine or split" },
   { icon: BookOpen, title: "D&D Session Notes", desc: "Structured notes: events, NPCs, loot, lore & more" },
   { icon: Sparkles, title: "GPT-5.4 or Claude", desc: "Choose your AI model for note generation" },
   { icon: Download, title: "Export Anywhere", desc: "Download as TXT, PDF, or editable DOCX" },
@@ -75,7 +76,8 @@ export default function Paywall() {
                 <p className="text-sm font-semibold text-destructive mb-0.5">Free plan limit reached</p>
                 <p className="text-sm text-muted-foreground">
                   Your free account has a 50MB file size limit, 2-hour duration limit, and allows one upload
-                  every 48 hours. Upgrade to unlock unlimited uploads up to 2GB with no cooldown.
+                  every 48 hours. Upgrade to unlock unlimited uploads up to 2GB with no cooldown, plus upload
+                  up to 3 recordings at once.
                 </p>
               </div>
             </div>
