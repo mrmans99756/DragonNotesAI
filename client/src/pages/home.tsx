@@ -2,14 +2,22 @@ import { useState, useRef, useCallback } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/App";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Scroll, Upload, FileAudio, FileVideo, Clock, ChevronRight,
-  Trash2, Swords, BookOpen, Sparkles, AlertCircle,
+  Trash2, Swords, BookOpen, Sparkles, AlertCircle, User, LogOut, CreditCard,
 } from "lucide-react";
 import type { Session, SessionStatus } from "@shared/schema";
 import { supportedFormats, MAX_FILE_SIZE } from "@shared/schema";
@@ -52,6 +60,7 @@ const videoExts = ["mp4", "mov", "mkv", "wmv"];
 export default function Home() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { user, logout } = useAuth();
   const [dragOver, setDragOver] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadingName, setUploadingName] = useState<string>("");
@@ -97,6 +106,8 @@ export default function Home() {
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/sessions/upload");
+    const authToken = localStorage.getItem("dnd_auth_token");
+    if (authToken) xhr.setRequestHeader("x-auth-token", authToken);
 
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) {
@@ -156,16 +167,50 @@ export default function Home() {
       <div className="relative border-b border-border overflow-hidden">
         <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-transparent to-purple-900/10 pointer-events-none" />
         <div className="relative max-w-4xl mx-auto px-6 py-14">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-2.5 rounded-md bg-primary/15 border border-primary/25">
-              <Scroll className="h-7 w-7 text-primary" />
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-md bg-primary/15 border border-primary/25">
+                <Scroll className="h-7 w-7 text-primary" />
+              </div>
+              <div>
+                <h1 className="text-3xl font-bold tracking-tight text-foreground" style={{ fontFamily: "Playfair Display, serif" }}>
+                  Session Chronicle
+                </h1>
+                <p className="text-sm text-muted-foreground">D&D Recording Transcriber & Note Generator</p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight text-foreground" style={{ fontFamily: "Playfair Display, serif" }}>
-                Session Chronicle
-              </h1>
-              <p className="text-sm text-muted-foreground">D&D Recording Transcriber & Note Generator</p>
-            </div>
+            {user && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="gap-2" data-testid="button-user-menu">
+                    <User className="h-4 w-4" />
+                    <span className="hidden sm:inline text-sm">{user.name}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <div className="px-2 py-1.5">
+                    <p className="text-xs font-medium text-foreground truncate">{user.name}</p>
+                    <p className="text-xs text-muted-foreground truncate">{user.email}</p>
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link href="/account" data-testid="link-account">
+                      <CreditCard className="h-4 w-4 mr-2" />
+                      Manage Subscription
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={logout}
+                    className="text-destructive focus:text-destructive"
+                    data-testid="button-logout"
+                  >
+                    <LogOut className="h-4 w-4 mr-2" />
+                    Sign Out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
           <p className="text-muted-foreground max-w-xl leading-relaxed">
             Upload your Dungeons & Dragons session recordings. We'll transcribe the audio and use AI to
