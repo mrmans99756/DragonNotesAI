@@ -13,6 +13,20 @@ import NotFound from "@/pages/not-found";
 import { useEffect, createContext, useContext } from "react";
 import { Loader2 } from "lucide-react";
 
+// Pick up social_token from URL (set after Replit OIDC callback)
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const socialToken = params.get("social_token");
+  if (socialToken) {
+    localStorage.setItem("dnd_auth_token", socialToken);
+    // Clean token from URL without a page reload
+    params.delete("social_token");
+    const newSearch = params.toString();
+    const newUrl = window.location.pathname + (newSearch ? `?${newSearch}` : "");
+    window.history.replaceState({}, "", newUrl);
+  }
+})();
+
 // Attach auth token to every API request
 const origFetch = window.fetch;
 window.fetch = async (input, init = {}) => {

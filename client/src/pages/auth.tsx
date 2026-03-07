@@ -47,11 +47,11 @@ const signInSchema = z.object({
 });
 
 const OAUTH_PROVIDERS = [
-  { id: "google", label: "Google", Icon: SiGoogle },
-  { id: "discord", label: "Discord", Icon: SiDiscord },
-  { id: "facebook", label: "Facebook", Icon: SiFacebook },
-  { id: "microsoft", label: "Microsoft", Icon: SiMicrosoft },
-  { id: "apple", label: "Apple", Icon: SiApple },
+  { id: "google", label: "Google", Icon: SiGoogle, available: true },
+  { id: "discord", label: "Discord", Icon: SiDiscord, available: false },
+  { id: "facebook", label: "Facebook", Icon: SiFacebook, available: false },
+  { id: "microsoft", label: "Microsoft", Icon: SiMicrosoft, available: false },
+  { id: "apple", label: "Apple", Icon: SiApple, available: true },
 ];
 
 export default function Auth() {
@@ -71,11 +71,15 @@ export default function Auth() {
     defaultValues: { email: "", password: "" },
   });
 
-  const handleOAuth = (provider: string) => {
-    toast({
-      title: `${provider} sign-in not configured`,
-      description: "Please sign up with email for now. Social sign-in can be enabled by the site administrator.",
-    });
+  const handleOAuth = (provider: typeof OAUTH_PROVIDERS[number]) => {
+    if (provider.available) {
+      window.location.href = "/api/login";
+    } else {
+      toast({
+        title: `${provider.label} sign-in not available`,
+        description: "This provider requires additional setup. Please use Google, Apple, or email to sign in.",
+      });
+    }
   };
 
   const handleSignUp = async (values: z.infer<typeof signUpSchema>) => {
@@ -313,18 +317,18 @@ export default function Auth() {
 
               {/* OAuth buttons */}
               <div className="grid grid-cols-5 gap-2">
-                {OAUTH_PROVIDERS.map(({ id, label, Icon }) => (
+                {OAUTH_PROVIDERS.map((provider) => (
                   <Button
-                    key={id}
+                    key={provider.id}
                     variant="outline"
                     size="sm"
                     className="flex flex-col h-auto py-2.5 gap-1"
-                    onClick={() => handleOAuth(label)}
-                    data-testid={`button-oauth-${id}`}
-                    title={`Sign in with ${label}`}
+                    onClick={() => handleOAuth(provider)}
+                    data-testid={`button-oauth-${provider.id}`}
+                    title={`Sign in with ${provider.label}`}
                   >
-                    <Icon className="h-4 w-4" />
-                    <span className="text-[10px] text-muted-foreground">{label}</span>
+                    <provider.Icon className="h-4 w-4" />
+                    <span className="text-[10px] text-muted-foreground">{provider.label}</span>
                   </Button>
                 ))}
               </div>
