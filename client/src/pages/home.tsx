@@ -469,7 +469,7 @@ export default function Home() {
                   <p className="text-sm text-muted-foreground mb-4">
                     {isPaid
                       ? `or click to browse — up to ${MAX_FILES_PER_SESSION} files, 2GB each`
-                      : "or click to browse — up to 2GB"}
+                      : "or click to browse — 50MB limit"}
                   </p>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     <div className="text-xs text-muted-foreground border border-border rounded px-2 py-0.5 bg-muted/50">
