@@ -1,37 +1,45 @@
-import { type User, type InsertUser } from "@shared/schema";
 import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import type { Session, SessionStatus, AIModel } from "@shared/schema";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  createSession(data: Omit<Session, "id" | "createdAt" | "updatedAt">): Promise<Session>;
+  getSession(id: string): Promise<Session | undefined>;
+  getAllSessions(): Promise<Session[]>;
+  updateSession(id: string, data: Partial<Session>): Promise<Session | undefined>;
+  deleteSession(id: string): Promise<boolean>;
 }
 
 export class MemStorage implements IStorage {
-  private users: Map<string, User>;
+  private sessions: Map<string, Session> = new Map();
 
-  constructor() {
-    this.users = new Map();
+  async createSession(data: Omit<Session, "id" | "createdAt" | "updatedAt">): Promise<Session> {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const session: Session = { ...data, id, createdAt: now, updatedAt: now };
+    this.sessions.set(id, session);
+    return session;
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getSession(id: string): Promise<Session | undefined> {
+    return this.sessions.get(id);
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
+  async getAllSessions(): Promise<Session[]> {
+    return Array.from(this.sessions.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async updateSession(id: string, data: Partial<Session>): Promise<Session | undefined> {
+    const session = this.sessions.get(id);
+    if (!session) return undefined;
+    const updated: Session = { ...session, ...data, updatedAt: new Date().toISOString() };
+    this.sessions.set(id, updated);
+    return updated;
+  }
+
+  async deleteSession(id: string): Promise<boolean> {
+    return this.sessions.delete(id);
   }
 }
 
