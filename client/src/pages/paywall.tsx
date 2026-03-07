@@ -245,8 +245,7 @@ export default function Paywall() {
               <p className="text-sm text-muted-foreground mb-3">You'll be missing out on:</p>
               <ul className="space-y-2">
                 {[
-                  "GPT-5.4 — OpenAI's most powerful model",
-                  "Claude Opus 4.6 — Most powerful Claude",
+                  "GPT-5.4 & Claude Opus 4.6 — most powerful models",
                   "Upload up to 2GB with no cooldown",
                   "Upload up to 3 recordings at once",
                 ].map((item) => (
