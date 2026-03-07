@@ -67,7 +67,7 @@ export async function ensureAccessTokensTable() {
 export async function createAccessToken(stripeSessionId: string): Promise<string> {
   const token = randomUUID();
   const expiresAt = new Date();
-  expiresAt.setFullYear(expiresAt.getFullYear() + 1); // 1-year access
+  expiresAt.setDate(expiresAt.getDate() + 35); // 35 days (covers the monthly billing cycle)
 
   await db.insert(accessTokens).values({
     token,

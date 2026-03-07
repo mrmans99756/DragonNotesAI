@@ -89,10 +89,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const stripe = await getUncachableStripeClient();
       const origin = `${req.protocol}://${req.get("host")}`;
 
-      // Get the $15 one-time product
-      const prices = await stripe.prices.list({ active: true, limit: 10 });
+      // Get the $15/month recurring product
+      const prices = await stripe.prices.list({ active: true, limit: 20 });
       const price = prices.data.find(
-        (p) => p.unit_amount === 1500 && p.recurring == null
+        (p) => p.unit_amount === 1500 && p.recurring?.interval === "month"
       );
 
       if (!price) {
@@ -102,7 +102,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const session = await stripe.checkout.sessions.create({
         payment_method_types: ["card"],
         line_items: [{ price: price.id, quantity: 1 }],
-        mode: "payment",
+        mode: "subscription",
         success_url: `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/paywall`,
         metadata: { product: "session_chronicle_access" },
@@ -131,7 +131,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const stripe = await getUncachableStripeClient();
       const session = await stripe.checkout.sessions.retrieve(sessionId);
 
-      if (session.payment_status !== "paid") {
+      const isValid =
+        session.payment_status === "paid" ||
+        (session.mode === "subscription" && session.status === "complete");
+
+      if (!isValid) {
         return res.status(400).json({ error: "Payment not completed", success: false });
       }
 
