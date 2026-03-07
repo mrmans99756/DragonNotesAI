@@ -1,18 +1,36 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
-});
+export type SessionStatus =
+  | "uploaded"
+  | "transcribing"
+  | "transcribed"
+  | "generating_notes"
+  | "complete"
+  | "error";
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
-});
+export type AIModel = "gpt-4o" | "claude-sonnet-4-6";
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export interface Session {
+  id: string;
+  title: string;
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  filePath: string;
+  status: SessionStatus;
+  errorMessage?: string;
+  transcription?: string;
+  notes?: string;
+  model?: AIModel;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const supportedFormats = [
+  "mp4", "mov", "mkv", "wmv",
+  "mp3", "wav", "flac", "aac", "m4a", "ogg", "aiff", "alac", "wma",
+] as const;
+
+export type SupportedFormat = typeof supportedFormats[number];
+
+export const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024; // 2GB
