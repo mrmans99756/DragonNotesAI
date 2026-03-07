@@ -59,6 +59,7 @@ export type AIModel = "gpt-4o" | "claude-sonnet-4-6";
 
 export interface Session {
   id: string;
+  userId: string;
   title: string;
   fileName: string;
   fileSize: number;
@@ -72,6 +73,10 @@ export interface Session {
   createdAt: string;
   updatedAt: string;
 }
+
+export const FREE_MAX_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const FREE_MAX_DURATION_SECONDS = 2 * 60 * 60; // 2 hours
+export const FREE_COOLDOWN_MS = 48 * 60 * 60 * 1000; // 48 hours
 
 export const supportedFormats = [
   "mp4", "mov", "mkv", "wmv",

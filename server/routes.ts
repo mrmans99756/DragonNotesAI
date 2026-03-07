@@ -7,6 +7,7 @@ import { existsSync } from "fs";
 import { unlink, mkdir } from "fs/promises";
 import { tmpdir } from "os";
 import { randomUUID } from "crypto";
+import { spawn } from "child_process";
 import { z } from "zod";
 import {
   storage,
@@ -25,13 +26,49 @@ import {
   deleteSession,
   verifyPassword,
   extractAuthToken,
+  getLastFreeUpload,
+  updateLastFreeUpload,
 } from "./auth";
 import { transcribeFile } from "./transcription";
 import { generateNotes } from "./aiNotes";
 import { exportAsTxt, exportAsPdf, exportAsDocx } from "./export";
-import { MAX_FILE_SIZE, supportedFormats } from "@shared/schema";
+import {
+  MAX_FILE_SIZE,
+  FREE_MAX_SIZE_BYTES,
+  FREE_MAX_DURATION_SECONDS,
+  FREE_COOLDOWN_MS,
+  supportedFormats,
+} from "@shared/schema";
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
 import type { AIModel, User } from "@shared/schema";
+
+// ── Free tier helpers ─────────────────────────────────────────────────────
+
+function getFileDurationSeconds(filePath: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    const proc = spawn("ffprobe", [
+      "-v", "quiet",
+      "-show_entries", "format=duration",
+      "-of", "csv=p=0",
+      filePath,
+    ]);
+    let out = "";
+    proc.stdout.on("data", (d: Buffer) => { out += d.toString(); });
+    proc.on("close", () => {
+      const val = parseFloat(out.trim());
+      resolve(isNaN(val) ? null : val);
+    });
+    proc.on("error", () => resolve(null));
+  });
+}
+
+async function isPaidUser(userId: string): Promise<boolean> {
+  const record = await getActiveAccessTokenByUserId(userId);
+  if (!record) return false;
+  if (record.cancelledAt) return false;
+  if (new Date(record.expiresAt) < new Date()) return false;
+  return true;
+}
 
 const UPLOAD_DIR = join(tmpdir(), "dnd-uploads");
 
@@ -393,19 +430,54 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // ── D&D Session endpoints (require auth + payment) ───────────────────────
 
-  app.get("/api/sessions", requirePayment, async (_req: Request, res: Response) => {
+  // ── Free tier status ───────────────────────────────────────────────────
+
+  app.get("/api/free-status", requireAuth, async (req: Request & { user?: User }, res: Response) => {
     try {
-      const sessions = await storage.getAllSessions();
+      const userId = req.user!.id;
+      const paid = await isPaidUser(userId);
+      if (paid) return res.json({ tier: "paid" });
+
+      const lastUpload = await getLastFreeUpload(userId);
+      const now = Date.now();
+      const cooldownRemaining = lastUpload
+        ? Math.max(0, lastUpload.getTime() + FREE_COOLDOWN_MS - now)
+        : 0;
+      const nextAvailableAt = cooldownRemaining > 0
+        ? new Date(now + cooldownRemaining).toISOString()
+        : null;
+
+      res.json({
+        tier: "free",
+        canUpload: cooldownRemaining === 0,
+        nextAvailableAt,
+        limits: {
+          maxSizeBytes: FREE_MAX_SIZE_BYTES,
+          maxDurationSeconds: FREE_MAX_DURATION_SECONDS,
+          cooldownHours: 48,
+        },
+      });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to get free tier status" });
+    }
+  });
+
+  // ── Session endpoints (auth required; free tier allowed with limits) ───
+
+  app.get("/api/sessions", requireAuth, async (req: Request & { user?: User }, res: Response) => {
+    try {
+      const sessions = await storage.getSessionsByUserId(req.user!.id);
       res.json(sessions.map(({ filePath, ...rest }) => rest));
     } catch {
       res.status(500).json({ error: "Failed to fetch sessions" });
     }
   });
 
-  app.get("/api/sessions/:id", requirePayment, async (req: Request, res: Response) => {
+  app.get("/api/sessions/:id", requireAuth, async (req: Request & { user?: User }, res: Response) => {
     try {
       const session = await storage.getSession(req.params.id);
       if (!session) return res.status(404).json({ error: "Session not found" });
+      if (session.userId !== req.user!.id) return res.status(403).json({ error: "Forbidden" });
       const { filePath, ...safe } = session;
       res.json(safe);
     } catch {
@@ -413,7 +485,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.post("/api/sessions/upload", requirePayment, (req: Request, res: Response) => {
+  app.post("/api/sessions/upload", requireAuth, (req: Request & { user?: User }, res: Response) => {
     upload.single("file")(req, res, async (err) => {
       if (err instanceof multer.MulterError) {
         if (err.code === "LIMIT_FILE_SIZE") {
@@ -426,10 +498,51 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const file = req.file;
       if (!file) return res.status(400).json({ error: "No file uploaded" });
 
+      const userId = req.user!.id;
+      const paid = await isPaidUser(userId);
+
+      if (!paid) {
+        // ── Free tier checks ─────────────────────────────────────────────
+        if (file.size > FREE_MAX_SIZE_BYTES) {
+          await unlink(file.path).catch(() => {});
+          return res.status(400).json({
+            error: `Free accounts are limited to 50MB. Your file is ${(file.size / 1024 / 1024).toFixed(1)}MB.`,
+            code: "FREE_SIZE_EXCEEDED",
+          });
+        }
+
+        const lastUpload = await getLastFreeUpload(userId);
+        if (lastUpload) {
+          const elapsed = Date.now() - lastUpload.getTime();
+          if (elapsed < FREE_COOLDOWN_MS) {
+            const nextAvailableAt = new Date(lastUpload.getTime() + FREE_COOLDOWN_MS).toISOString();
+            await unlink(file.path).catch(() => {});
+            return res.status(429).json({
+              error: "Free accounts can upload once every 48 hours.",
+              code: "FREE_COOLDOWN_ACTIVE",
+              nextAvailableAt,
+            });
+          }
+        }
+
+        const durationSeconds = await getFileDurationSeconds(file.path);
+        if (durationSeconds !== null && durationSeconds > FREE_MAX_DURATION_SECONDS) {
+          const hours = Math.round(durationSeconds / 3600 * 10) / 10;
+          await unlink(file.path).catch(() => {});
+          return res.status(400).json({
+            error: `Free accounts are limited to 2-hour recordings. Your file is ${hours} hours.`,
+            code: "FREE_DURATION_EXCEEDED",
+          });
+        }
+
+        await updateLastFreeUpload(userId);
+      }
+
       const title = req.body.title || file.originalname.replace(/\.[^/.]+$/, "");
 
       try {
         const session = await storage.createSession({
+          userId,
           title,
           fileName: file.originalname,
           fileSize: file.size,
@@ -447,9 +560,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
 
-  app.post("/api/sessions/:id/generate-notes", requirePayment, async (req: Request, res: Response) => {
+  app.post("/api/sessions/:id/generate-notes", requireAuth, async (req: Request & { user?: User }, res: Response) => {
     const session = await storage.getSession(req.params.id);
     if (!session) return res.status(404).json({ error: "Session not found" });
+    if (session.userId !== req.user!.id) return res.status(403).json({ error: "Forbidden" });
     if (!session.transcription) return res.status(400).json({ error: "No transcription yet" });
 
     const model: AIModel = req.body.model === "gpt-4o" ? "gpt-4o" : "claude-sonnet-4-6";
@@ -467,9 +581,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.get("/api/sessions/:id/download/:format", requirePayment, async (req: Request, res: Response) => {
+  app.get("/api/sessions/:id/download/:format", requireAuth, async (req: Request & { user?: User }, res: Response) => {
     const session = await storage.getSession(req.params.id);
     if (!session) return res.status(404).json({ error: "Session not found" });
+    if (session.userId !== req.user!.id) return res.status(403).json({ error: "Forbidden" });
     if (!session.notes) return res.status(400).json({ error: "No notes available" });
 
     const format = req.params.format as "txt" | "pdf" | "docx";
@@ -500,9 +615,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.delete("/api/sessions/:id", requirePayment, async (req: Request, res: Response) => {
+  app.delete("/api/sessions/:id", requireAuth, async (req: Request & { user?: User }, res: Response) => {
     const session = await storage.getSession(req.params.id);
     if (!session) return res.status(404).json({ error: "Session not found" });
+    if (session.userId !== req.user!.id) return res.status(403).json({ error: "Forbidden" });
     if (session.filePath && existsSync(session.filePath)) {
       await unlink(session.filePath).catch(() => {});
     }

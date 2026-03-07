@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star } from "lucide-react";
+import { useLocation } from "wouter";
+import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -18,6 +19,8 @@ type Plan = "monthly" | "yearly";
 
 export default function Paywall() {
   const { toast } = useToast();
+  const [location] = useLocation();
+  const hitLimit = new URLSearchParams(window.location.search).get("reason") === "limit";
   const [loading, setLoading] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<Plan>("monthly");
 
@@ -61,10 +64,27 @@ export default function Paywall() {
       <div className="flex-1 flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-xl">
 
+          {/* Limit hit alert */}
+          {hitLimit && (
+            <div
+              data-testid="banner-limit-hit"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-5 py-4 mb-6 flex items-start gap-3"
+            >
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-destructive mb-0.5">Free plan limit reached</p>
+                <p className="text-sm text-muted-foreground">
+                  Your free account has a 50MB file size limit, 2-hour duration limit, and allows one upload
+                  every 48 hours. Upgrade to unlock unlimited uploads up to 2GB with no cooldown.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Hero */}
           <div className="text-center mb-8">
             <h1 className="text-4xl font-bold text-foreground mb-3" style={{ fontFamily: "Playfair Display, serif" }}>
-              Unlock Session Chronicle
+              {hitLimit ? "Upgrade to Continue" : "Unlock Session Chronicle"}
             </h1>
             <p className="text-muted-foreground text-base leading-relaxed">
               Turn your D&D recordings into beautiful, structured session notes —<br />

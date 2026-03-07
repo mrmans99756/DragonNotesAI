@@ -43,7 +43,7 @@ window.fetch = async (input, init = {}) => {
 // ── App Gate (auth + subscription check) ─────────────────────────────────
 
 function AppGate({ children }: { children: React.ReactNode }) {
-  const { user, subscription, isLoading } = useAuth();
+  const { user, isLoading } = useAuth();
   const [, navigate] = useLocation();
   const path = window.location.pathname;
 
@@ -57,17 +57,8 @@ function AppGate({ children }: { children: React.ReactNode }) {
     if (isLoading) return;
     if (!user) {
       navigate("/auth");
-      return;
     }
-    // Account page doesn't require subscription
-    if (path === "/account") return;
-    // Check subscription for all other paths
-    const hasAccess = subscription &&
-      (subscription.status === "active" || subscription.status === "trialing");
-    if (!hasAccess) {
-      navigate("/paywall");
-    }
-  }, [user, subscription, isLoading, path]);
+  }, [user, isLoading, path]);
 
   if (isLoading) {
     return (

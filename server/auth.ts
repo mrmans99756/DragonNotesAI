@@ -49,6 +49,12 @@ export async function ensureAuthTables() {
     ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT,
     ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP
   `);
+
+  // Add free-tier tracking column
+  await db.execute(sql`
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS last_free_upload_at TIMESTAMP
+  `);
 }
 
 // ── User operations ───────────────────────────────────────────────────────
@@ -111,4 +117,21 @@ export function extractAuthToken(req: { headers: Record<string, string | string[
   const header = req.headers["x-auth-token"];
   if (typeof header === "string" && header.length > 0) return header;
   return null;
+}
+
+// ── Free tier tracking ────────────────────────────────────────────────────
+
+export async function getLastFreeUpload(userId: string): Promise<Date | null> {
+  const result = await db.execute(
+    sql`SELECT last_free_upload_at FROM users WHERE id = ${userId}`
+  );
+  const row = (result as any).rows?.[0];
+  if (!row?.last_free_upload_at) return null;
+  return new Date(row.last_free_upload_at);
+}
+
+export async function updateLastFreeUpload(userId: string): Promise<void> {
+  await db.execute(
+    sql`UPDATE users SET last_free_upload_at = NOW() WHERE id = ${userId}`
+  );
 }
