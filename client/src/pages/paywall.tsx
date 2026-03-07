@@ -151,7 +151,7 @@ export default function Paywall() {
               </div>
               <div className="mt-2">
                 <Badge variant="secondary" className="text-xs bg-primary/15 text-primary border-primary/20">
-                  $15/mo — save $60
+                  save $60
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5">Billed annually</p>
@@ -168,7 +168,7 @@ export default function Paywall() {
                 <span className="text-sm text-muted-foreground">
                   {selectedPlan === "monthly"
                     ? "Free for 14 days, then $20/month"
-                    : "$180/year · $15/month"}
+                    : "$180/year"}
                 </span>
               </div>
               <Separator className="mb-4" />
