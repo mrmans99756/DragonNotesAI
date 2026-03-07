@@ -56,7 +56,7 @@ export default function Paywall() {
           <div className="text-center mb-8">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-sm font-medium mb-5">
               <Shield className="h-3.5 w-3.5" />
-              One-time purchase
+              Monthly subscription
             </div>
             <h1 className="text-4xl font-bold text-foreground mb-3" style={{ fontFamily: "Playfair Display, serif" }}>
               Unlock Session Chronicle
@@ -73,10 +73,10 @@ export default function Paywall() {
               {/* Price */}
               <div className="flex items-end gap-2 mb-1">
                 <span className="text-5xl font-bold text-foreground">$15</span>
-                <span className="text-muted-foreground mb-1.5 text-lg">once</span>
+                <span className="text-muted-foreground mb-1.5 text-lg">/ month</span>
               </div>
               <p className="text-sm text-muted-foreground mb-6">
-                Lifetime access. No subscriptions, no monthly fees.
+                Billed monthly. Cancel anytime from your Stripe billing portal.
               </p>
 
               <Separator className="mb-6" />
@@ -106,7 +106,7 @@ export default function Paywall() {
                 {loading ? (
                   <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Redirecting to checkout...</>
                 ) : (
-                  <><Sparkles className="h-4 w-4 mr-2" />Get Access — $15</>
+                  <><Sparkles className="h-4 w-4 mr-2" />Subscribe — $15/month</>
                 )}
               </Button>
 
