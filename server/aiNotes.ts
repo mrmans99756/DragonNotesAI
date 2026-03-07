@@ -80,9 +80,10 @@ export async function generateNotes(
     return response.choices[0]?.message?.content || "";
   }
 
-  // Claude Sonnet
+  // Claude (Sonnet or Opus)
+  const claudeModel = model === "claude-opus-4-6" ? "claude-opus-4-6" : "claude-sonnet-4-6";
   const message = await anthropic.messages.create({
-    model: "claude-sonnet-4-6",
+    model: claudeModel,
     max_tokens: 8192,
     messages: [{ role: "user", content: prompt }],
   });
