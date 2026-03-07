@@ -62,9 +62,9 @@ export async function generateNotes(
 ): Promise<string> {
   const prompt = NOTES_PROMPT + transcription;
 
-  if (model === "o3") {
+  if (model === "gpt-5.4") {
     const response = await openai.chat.completions.create({
-      model: "o3",
+      model: "gpt-5.4",
       messages: [{ role: "user", content: prompt }],
       max_completion_tokens: 8192,
     });

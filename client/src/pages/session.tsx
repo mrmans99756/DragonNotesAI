@@ -357,7 +357,7 @@ export default function Session() {
                     {([
                       { value: "claude-sonnet-4-6", label: "Claude Sonnet", desc: "Balanced & detailed", premium: false },
                       { value: "gpt-4o", label: "GPT-4", desc: "Creative & thorough", premium: false },
-                      { value: "o3", label: "ChatGPT o3", desc: "Newest · Most powerful", premium: true },
+                      { value: "gpt-5.4", label: "GPT-5.4", desc: "Newest · Most powerful", premium: true },
                     ] as { value: AIModel; label: string; desc: string; premium: boolean }[]).map((m) => {
                       const locked = m.premium && !isPaid;
                       return (
@@ -439,7 +439,7 @@ export default function Session() {
                   Session Notes
                   {session.model && (
                     <Badge variant="outline" className="text-xs font-normal">
-                      {session.model === "gpt-4o" ? "GPT-4" : session.model === "o3" ? "ChatGPT o3" : "Claude Sonnet"}
+                      {session.model === "gpt-4o" ? "GPT-4" : session.model === "gpt-5.4" ? "GPT-5.4" : "Claude Sonnet"}
                     </Badge>
                   )}
                 </CardTitle>
