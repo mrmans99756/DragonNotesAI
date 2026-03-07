@@ -113,7 +113,7 @@ export default function Paywall() {
                 <span className="text-sm font-semibold text-foreground">Monthly</span>
               </div>
               <div className="flex items-end gap-1">
-                <span className="text-2xl font-bold text-foreground">$15</span>
+                <span className="text-2xl font-bold text-foreground">$20</span>
                 <span className="text-muted-foreground text-sm mb-0.5">/ mo</span>
               </div>
               <div className="mt-2">
@@ -146,12 +146,12 @@ export default function Paywall() {
                 <span className="text-sm font-semibold text-foreground">Yearly</span>
               </div>
               <div className="flex items-end gap-1">
-                <span className="text-2xl font-bold text-foreground">$120</span>
+                <span className="text-2xl font-bold text-foreground">$180</span>
                 <span className="text-muted-foreground text-sm mb-0.5">/ yr</span>
               </div>
               <div className="mt-2">
                 <Badge variant="secondary" className="text-xs bg-primary/15 text-primary border-primary/20">
-                  $10/mo — save $60
+                  $15/mo — save $60
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5">Billed annually</p>
@@ -167,8 +167,8 @@ export default function Paywall() {
                 </span>
                 <span className="text-sm text-muted-foreground">
                   {selectedPlan === "monthly"
-                    ? "Free for 14 days, then $15/month"
-                    : "$120/year · $10/month"}
+                    ? "Free for 14 days, then $20/month"
+                    : "$180/year · $15/month"}
                 </span>
               </div>
               <Separator className="mb-4" />
@@ -198,9 +198,9 @@ export default function Paywall() {
             {loading ? (
               <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Redirecting to checkout...</>
             ) : selectedPlan === "monthly" ? (
-              <><Sparkles className="h-4 w-4 mr-2" />Start Free Trial — then $15/month</>
+              <><Sparkles className="h-4 w-4 mr-2" />Start Free Trial — then $20/month</>
             ) : (
-              <><Sparkles className="h-4 w-4 mr-2" />Subscribe — $120/year</>
+              <><Sparkles className="h-4 w-4 mr-2" />Subscribe — $180/year</>
             )}
           </Button>
 

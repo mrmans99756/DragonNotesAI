@@ -293,8 +293,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const prices = await stripe.prices.list({ active: true, limit: 20 });
       const price =
         plan === "yearly"
-          ? prices.data.find((p) => p.unit_amount === 12000 && p.recurring?.interval === "year")
-          : prices.data.find((p) => p.unit_amount === 1500 && p.recurring?.interval === "month");
+          ? prices.data.find((p) => p.unit_amount === 18000 && p.recurring?.interval === "year")
+          : prices.data.find((p) => p.unit_amount === 2000 && p.recurring?.interval === "month");
 
       if (!price) {
         return res.status(400).json({ error: "Product not configured yet. Please run the seed script." });
