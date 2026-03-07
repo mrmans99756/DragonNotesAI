@@ -55,7 +55,8 @@ export type SessionStatus =
   | "complete"
   | "error";
 
-export type AIModel = "gpt-4o" | "claude-sonnet-4-6";
+export type AIModel = "gpt-4o" | "claude-sonnet-4-6" | "o3";
+export const PREMIUM_MODELS: AIModel[] = ["o3"];
 
 export interface Session {
   id: string;

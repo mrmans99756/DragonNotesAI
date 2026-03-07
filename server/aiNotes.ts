@@ -62,6 +62,15 @@ export async function generateNotes(
 ): Promise<string> {
   const prompt = NOTES_PROMPT + transcription;
 
+  if (model === "o3") {
+    const response = await openai.chat.completions.create({
+      model: "o3",
+      messages: [{ role: "user", content: prompt }],
+      max_completion_tokens: 8192,
+    });
+    return response.choices[0]?.message?.content || "";
+  }
+
   if (model === "gpt-4o") {
     const response = await openai.chat.completions.create({
       model: "gpt-5.2",
