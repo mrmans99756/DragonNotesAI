@@ -1,22 +1,50 @@
 import { z } from "zod";
-import { pgTable, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, varchar, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { sql } from "drizzle-orm";
 
-// === Drizzle table for persistent access tokens ===
+// ── Users ──────────────────────────────────────────────────────────────────
+export const users = pgTable("users", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash"),
+  name: text("name").notNull(),
+  provider: text("provider").notNull().default("email"), // 'email' | 'google' | 'discord' | etc
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type User = typeof users.$inferSelect;
+
+// ── User Sessions ──────────────────────────────────────────────────────────
+export const userSessions = pgTable("user_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  token: text("token").notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export type UserSession = typeof userSessions.$inferSelect;
+
+// ── Access Tokens (Stripe subscriptions) ──────────────────────────────────
 export const accessTokens = pgTable("access_tokens", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   token: text("token").notNull().unique(),
   stripeSessionId: text("stripe_session_id").notNull().unique(),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  userId: varchar("user_id"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
   expiresAt: timestamp("expires_at").notNull(),
+  cancelledAt: timestamp("cancelled_at"),
 });
 
 export const insertAccessTokenSchema = createInsertSchema(accessTokens).omit({ id: true, createdAt: true });
 export type InsertAccessToken = z.infer<typeof insertAccessTokenSchema>;
 export type AccessToken = typeof accessTokens.$inferSelect;
 
-// === TypeScript types for in-memory session management ===
+// ── TypeScript types for in-memory session management ─────────────────────
 export type SessionStatus =
   | "uploaded"
   | "transcribing"

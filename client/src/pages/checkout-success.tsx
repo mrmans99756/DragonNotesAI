@@ -32,11 +32,7 @@ export default function CheckoutSuccess() {
           throw new Error(err.error || "Payment verification failed");
         }
 
-        const { token } = await res.json();
-        localStorage.setItem("dnd_access_token", token);
         setStatus("success");
-
-        // Redirect to home after 2 seconds
         setTimeout(() => navigate("/"), 2000);
       } catch (err: any) {
         setStatus("error");
@@ -76,7 +72,7 @@ export default function CheckoutSuccess() {
                   Welcome, Chronicler!
                 </h2>
                 <p className="text-muted-foreground text-sm mb-6">
-                  Your payment was successful. You now have lifetime access to Session Chronicle.
+                  Your subscription is active. You now have full access to Session Chronicle.
                   Redirecting you now...
                 </p>
                 <Button onClick={() => navigate("/")} data-testid="button-start">
@@ -93,7 +89,7 @@ export default function CheckoutSuccess() {
                 <h2 className="text-xl font-bold text-foreground mb-2">Verification Failed</h2>
                 <p className="text-sm text-muted-foreground mb-6">{errorMsg}</p>
                 <Button variant="outline" onClick={() => navigate("/paywall")} data-testid="button-retry">
-                  Back to Paywall
+                  Back to Plans
                 </Button>
               </>
             )}

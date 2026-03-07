@@ -6,13 +6,31 @@ import { existsSync } from "fs";
 import { unlink, mkdir } from "fs/promises";
 import { tmpdir } from "os";
 import { randomUUID } from "crypto";
-import { storage, validateAccessToken, createAccessToken, getTokenBySessionId } from "./storage";
+import { z } from "zod";
+import {
+  storage,
+  validateAccessToken,
+  createAccessToken,
+  getTokenBySessionId,
+  getActiveAccessTokenByUserId,
+  cancelAccessTokenByUserId,
+} from "./storage";
+import {
+  createUser,
+  getUserByEmail,
+  getUserById,
+  createSession,
+  validateSession,
+  deleteSession,
+  verifyPassword,
+  extractAuthToken,
+} from "./auth";
 import { transcribeFile } from "./transcription";
 import { generateNotes } from "./aiNotes";
 import { exportAsTxt, exportAsPdf, exportAsDocx } from "./export";
 import { MAX_FILE_SIZE, supportedFormats } from "@shared/schema";
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
-import type { AIModel } from "@shared/schema";
+import type { AIModel, User } from "@shared/schema";
 
 const UPLOAD_DIR = join(tmpdir(), "dnd-uploads");
 
@@ -53,27 +71,159 @@ const upload = multer({
   fileFilter,
 });
 
-// Middleware to validate access token
-function requirePayment(req: Request, res: Response, next: () => void) {
-  const token = req.headers["x-access-token"] as string;
-  if (!token) {
-    return res.status(402).json({ error: "Payment required", code: "PAYMENT_REQUIRED" });
+// ── Middleware ────────────────────────────────────────────────────────────
+
+async function requireAuth(req: Request & { user?: User }, res: Response, next: () => void) {
+  const token = extractAuthToken(req as any);
+  if (!token) return res.status(401).json({ error: "Authentication required", code: "UNAUTHENTICATED" });
+
+  const user = await validateSession(token);
+  if (!user) return res.status(401).json({ error: "Invalid or expired session", code: "UNAUTHENTICATED" });
+
+  req.user = user;
+  next();
+}
+
+async function requirePayment(req: Request & { user?: User }, res: Response, next: () => void) {
+  const token = extractAuthToken(req as any);
+  if (!token) return res.status(401).json({ error: "Authentication required", code: "UNAUTHENTICATED" });
+
+  const user = await validateSession(token);
+  if (!user) return res.status(401).json({ error: "Invalid or expired session", code: "UNAUTHENTICATED" });
+
+  req.user = user;
+
+  const record = await getActiveAccessTokenByUserId(user.id);
+  if (!record || record.cancelledAt || new Date(record.expiresAt) < new Date()) {
+    return res.status(402).json({ error: "Subscription required", code: "PAYMENT_REQUIRED" });
   }
-  validateAccessToken(token).then((valid) => {
-    if (!valid) {
-      return res.status(402).json({ error: "Invalid or expired token", code: "PAYMENT_REQUIRED" });
-    }
-    next();
-  }).catch(() => {
-    res.status(500).json({ error: "Failed to validate payment" });
+
+  next();
+}
+
+// ── Helper to get subscription details from Stripe ───────────────────────
+
+async function getSubscriptionDetails(subscriptionId: string) {
+  const stripe = await getUncachableStripeClient();
+  const sub = await stripe.subscriptions.retrieve(subscriptionId, {
+    expand: ["items.data.price"],
   });
+  const price = sub.items.data[0]?.price;
+  const interval = price?.recurring?.interval;
+  const plan = interval === "year" ? "yearly" : "monthly";
+
+  return {
+    plan,
+    status: sub.status,
+    currentPeriodEnd: new Date(sub.current_period_end * 1000).toISOString(),
+    trialEnd: sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null,
+    cancelAtPeriodEnd: sub.cancel_at_period_end,
+    amount: price?.unit_amount ?? 0,
+    currency: price?.currency ?? "usd",
+    subscriptionId: sub.id,
+  };
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
-  // ── Payment endpoints (no auth required) ────────────────────────────────
+  // ── Auth endpoints ───────────────────────────────────────────────────────
 
-  // Get Stripe publishable key
+  app.post("/api/auth/register", async (req: Request, res: Response) => {
+    const schema = z.object({
+      name: z.string().min(1, "Name is required").max(100),
+      email: z.string().email("Invalid email"),
+      password: z.string().min(8, "Password must be at least 8 characters"),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0].message });
+    }
+
+    const { name, email, password } = parsed.data;
+
+    const existing = await getUserByEmail(email);
+    if (existing) {
+      return res.status(409).json({ error: "An account with this email already exists" });
+    }
+
+    try {
+      const user = await createUser(email, password, name);
+      const sessionToken = await createSession(user.id);
+      res.status(201).json({
+        token: sessionToken,
+        user: { id: user.id, email: user.email, name: user.name },
+      });
+    } catch (err: any) {
+      console.error("Register error:", err);
+      res.status(500).json({ error: "Failed to create account" });
+    }
+  });
+
+  app.post("/api/auth/login", async (req: Request, res: Response) => {
+    const schema = z.object({
+      email: z.string().email(),
+      password: z.string().min(1),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Invalid email or password" });
+    }
+
+    const { email, password } = parsed.data;
+    const user = await getUserByEmail(email);
+
+    if (!user || !user.passwordHash) {
+      return res.status(401).json({ error: "Invalid email or password" });
+    }
+
+    const valid = await verifyPassword(password, user.passwordHash);
+    if (!valid) {
+      return res.status(401).json({ error: "Invalid email or password" });
+    }
+
+    const sessionToken = await createSession(user.id);
+    res.json({
+      token: sessionToken,
+      user: { id: user.id, email: user.email, name: user.name },
+    });
+  });
+
+  app.post("/api/auth/logout", async (req: Request, res: Response) => {
+    const token = extractAuthToken(req as any);
+    if (token) await deleteSession(token);
+    res.status(200).json({ success: true });
+  });
+
+  app.get("/api/auth/me", async (req: Request & { user?: User }, res: Response) => {
+    const token = extractAuthToken(req as any);
+    if (!token) return res.json({ user: null, subscription: null });
+
+    const user = await validateSession(token);
+    if (!user) return res.json({ user: null, subscription: null });
+
+    const record = await getActiveAccessTokenByUserId(user.id);
+    let subscription = null;
+
+    if (record && !record.cancelledAt && new Date(record.expiresAt) > new Date()) {
+      if (record.stripeSubscriptionId) {
+        try {
+          subscription = await getSubscriptionDetails(record.stripeSubscriptionId);
+        } catch {
+          // Stripe unreachable — fall back to DB-only info
+          subscription = { plan: "unknown", status: "active" };
+        }
+      } else {
+        subscription = { plan: "unknown", status: "active" };
+      }
+    }
+
+    res.json({ user: { id: user.id, email: user.email, name: user.name }, subscription });
+  });
+
+  // ── Stripe config ─────────────────────────────────────────────────────────
+
   app.get("/api/payment/config", async (_req: Request, res: Response) => {
     try {
       const publishableKey = await getStripePublishableKey();
@@ -83,8 +233,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  // Create checkout session
-  app.post("/api/checkout", async (req: Request, res: Response) => {
+  // ── Checkout (requires auth) ──────────────────────────────────────────────
+
+  app.post("/api/checkout", requireAuth, async (req: Request & { user?: User }, res: Response) => {
     try {
       const stripe = await getUncachableStripeClient();
       const origin = `${req.protocol}://${req.get("host")}`;
@@ -104,14 +255,21 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         payment_method_types: ["card"],
         line_items: [{ price: price.id, quantity: 1 }],
         mode: "subscription",
+        customer_email: req.user!.email,
         success_url: `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/paywall`,
-        metadata: { product: "session_chronicle_access", plan },
+        metadata: { product: "session_chronicle_access", plan, userId: req.user!.id },
       };
 
-      // Monthly plan gets a 14-day free trial
       if (plan === "monthly") {
-        sessionParams.subscription_data = { trial_period_days: 14 };
+        sessionParams.subscription_data = {
+          trial_period_days: 14,
+          metadata: { userId: req.user!.id, plan },
+        };
+      } else {
+        sessionParams.subscription_data = {
+          metadata: { userId: req.user!.id, plan },
+        };
       }
 
       const session = await stripe.checkout.sessions.create(sessionParams);
@@ -122,50 +280,49 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  // Verify payment and return access token
-  app.post("/api/payment/verify", async (req: Request, res: Response) => {
+  // ── Payment verify (requires auth) ───────────────────────────────────────
+
+  app.post("/api/payment/verify", requireAuth, async (req: Request & { user?: User }, res: Response) => {
     const { sessionId } = req.body;
     if (!sessionId) return res.status(400).json({ error: "sessionId required" });
 
     try {
-      // Check if we already issued a token for this session
       const existing = await getTokenBySessionId(sessionId);
-      if (existing) {
-        return res.json({ token: existing, success: true });
-      }
+      if (existing) return res.json({ success: true });
 
-      // Verify with Stripe
       const stripe = await getUncachableStripeClient();
       const session = await stripe.checkout.sessions.retrieve(sessionId);
 
       const isValid =
         session.payment_status === "paid" ||
-        session.payment_status === "no_payment_required" || // free trial
+        session.payment_status === "no_payment_required" ||
         (session.mode === "subscription" && session.status === "complete");
 
       if (!isValid) {
         return res.status(400).json({ error: "Payment not completed", success: false });
       }
 
-      // Determine expiry based on plan
       const plan = session.metadata?.plan ?? "monthly";
+      const subscriptionId = typeof session.subscription === "string"
+        ? session.subscription
+        : session.subscription?.id;
+
       const expiresAt = new Date();
       if (plan === "yearly") {
-        expiresAt.setDate(expiresAt.getDate() + 370); // ~13 months
+        expiresAt.setDate(expiresAt.getDate() + 370);
       } else {
-        expiresAt.setDate(expiresAt.getDate() + 35); // ~5 weeks (covers monthly cycle)
+        expiresAt.setDate(expiresAt.getDate() + 35);
       }
 
-      // Create access token
-      const token = await createAccessToken(sessionId, expiresAt);
-      res.json({ token, success: true });
+      await createAccessToken(sessionId, expiresAt, req.user!.id, subscriptionId);
+      res.json({ success: true });
     } catch (err: any) {
       console.error("Verify error:", err);
       res.status(500).json({ error: err.message || "Failed to verify payment" });
     }
   });
 
-  // Validate access token
+  // Legacy token validation (kept for compatibility)
   app.get("/api/payment/validate", async (req: Request, res: Response) => {
     const token = req.query.token as string;
     if (!token) return res.json({ valid: false });
@@ -173,7 +330,64 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ valid });
   });
 
-  // ── Session endpoints (payment required) ────────────────────────────────
+  // ── Subscription management ───────────────────────────────────────────────
+
+  app.get("/api/subscriptions/status", requireAuth, async (req: Request & { user?: User }, res: Response) => {
+    const record = await getActiveAccessTokenByUserId(req.user!.id);
+    if (!record || record.cancelledAt || new Date(record.expiresAt) < new Date()) {
+      return res.json({ subscription: null });
+    }
+    if (!record.stripeSubscriptionId) {
+      return res.json({ subscription: { plan: "unknown", status: "active" } });
+    }
+    try {
+      const details = await getSubscriptionDetails(record.stripeSubscriptionId);
+      res.json({ subscription: details });
+    } catch (err: any) {
+      res.status(500).json({ error: "Failed to fetch subscription" });
+    }
+  });
+
+  app.post("/api/subscriptions/cancel", requireAuth, async (req: Request & { user?: User }, res: Response) => {
+    const schema = z.object({
+      password: z.string().min(1, "Password is required"),
+      confirm: z.literal("CANCEL"),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0].message });
+    }
+
+    const user = req.user!;
+    if (!user.passwordHash) {
+      return res.status(400).json({ error: "Account does not use password authentication" });
+    }
+
+    const validPassword = await verifyPassword(parsed.data.password, user.passwordHash);
+    if (!validPassword) {
+      return res.status(401).json({ error: "Incorrect password" });
+    }
+
+    const record = await getActiveAccessTokenByUserId(user.id);
+    if (!record || record.cancelledAt) {
+      return res.status(404).json({ error: "No active subscription found" });
+    }
+
+    try {
+      if (record.stripeSubscriptionId) {
+        const stripe = await getUncachableStripeClient();
+        await stripe.subscriptions.cancel(record.stripeSubscriptionId);
+      }
+      await cancelAccessTokenByUserId(user.id);
+      res.json({ success: true, message: "Subscription cancelled successfully" });
+    } catch (err: any) {
+      console.error("Cancel subscription error:", err);
+      res.status(500).json({ error: err.message || "Failed to cancel subscription" });
+    }
+  });
+
+  // ── D&D Session endpoints (require auth + payment) ───────────────────────
 
   app.get("/api/sessions", requirePayment, async (_req: Request, res: Response) => {
     try {

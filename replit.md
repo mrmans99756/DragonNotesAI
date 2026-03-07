@@ -1,100 +1,115 @@
 # D&D Session Chronicle
 
-A full-stack web app for transcribing D&D session recordings and generating detailed, structured session notes using AI. Protected behind a $15 one-time Stripe paywall.
+A full-stack web app for transcribing D&D session recordings and generating AI-powered session notes. Protected behind user authentication and a Stripe subscription paywall.
 
 ## Features
 
-- **$15 One-Time Paywall**: Stripe Checkout payment gate before any feature access
-  - Access tokens stored in PostgreSQL, lifetime validity (1 year)
-  - Token stored in browser localStorage for seamless return visits
-- **File Upload**: Drag-and-drop or browse upload for audio/video recordings
-  - Supported formats: `mp4`, `mov`, `mkv`, `wmv`, `mp3`, `wav`, `flac`, `aac`, `m4a`, `ogg`, `aiff`, `alac`, `wma`
-  - Max file size: 2GB
-- **Transcription**: Uses OpenAI Whisper (`gpt-4o-mini-transcribe`) via Replit AI Integrations
-  - Automatically splits long recordings into 20-minute chunks for processing
-  - Extracts audio from video files using `ffmpeg`
-- **AI Note Generation**: Supports two models:
-  - Claude Sonnet (`claude-sonnet-4-6`) via Anthropic AI Integrations
-  - GPT-4 (`gpt-5.2`) via OpenAI AI Integrations
-- **D&D Session Notes**: Generates structured notes covering:
-  - Session Summary, Party Members, Key Events, NPCs, Locations, Combat, Treasure, Lore, Cliffhangers, DM Notes
-- **Download Formats**: TXT, PDF (formatted), DOCX (Word document)
-- **Dark Mode**: Default dark theme for atmospheric D&D aesthetics
+- **User Accounts**: Sign up / sign in with email + password. Social sign-in buttons (Google, Discord, Facebook, Microsoft, Apple) are UI-ready and can be enabled with provider API keys.
+- **Subscription Plans** (Stripe):
+  - Monthly: $15/month with a **14-day free trial**
+  - Yearly: $120/year ($10/month effective, no trial)
+- **Subscription Management**: `/account` page shows plan details. Cancel flow requires typing `CANCEL` + entering account password.
+- **File Upload**: Drag-and-drop or browse; audio/video recordings up to 2GB (14 formats)
+- **Transcription**: OpenAI Whisper (`gpt-4o-mini-transcribe`) — auto-splits long files into 20-min chunks via ffmpeg
+- **AI Note Generation**: Claude Sonnet (`claude-sonnet-4-6`) or GPT-4 (`gpt-5.2`)
+- **D&D Notes**: Session summary, party members, key events, NPCs, locations, combat, treasure, lore, cliffhangers, DM notes
+- **Export**: TXT, PDF, DOCX
 
 ## Architecture
 
 - **Frontend**: React + TypeScript + Tailwind CSS + Shadcn UI
 - **Backend**: Express.js + TypeScript
-- **Database**: PostgreSQL (Replit-provided) — stores access tokens via Drizzle ORM
-  - `access_tokens` table: id, token, stripe_session_id, created_at, expires_at
-  - Stripe sync schema (stripe.*) managed by `stripe-replit-sync`
-- **AI**: Replit AI Integrations (OpenAI + Anthropic) — no API keys required
-- **File Processing**: `multer` for uploads, `ffmpeg` for audio extraction/chunking
-- **Exports**: `pdfkit` for PDF, `docx` npm package for Word documents
-- **Payments**: Stripe via Replit connector integration (`stripe-replit-sync`)
+- **Database**: PostgreSQL (Replit-provided) via Drizzle ORM
+  - `users` table: id, email, password_hash, name, provider, created_at
+  - `user_sessions` table: id, user_id, token, expires_at, created_at
+  - `access_tokens` table: id, token, stripe_session_id, stripe_subscription_id, user_id, created_at, expires_at, cancelled_at
+  - Stripe sync schema managed by `stripe-replit-sync`
+- **Auth**: Custom email/password with bcryptjs (SALT_ROUNDS=12), 30-day sessions
+- **Payments**: Stripe via Replit connector integration
+- **AI**: Replit AI Integrations (OpenAI + Anthropic) — no user API keys needed
+
+## Authentication Flow
+
+```
+Unauthenticated → /auth (sign up or sign in)
+Authenticated, no subscription → /paywall
+Authenticated + active subscription → main app (/ and /sessions/:id)
+/account → accessible with auth (no subscription required)
+```
+
+- Auth token: `dnd_auth_token` in localStorage, sent as `x-auth-token` header
+- All API requests intercepted via `window.fetch` override to attach header
+- XHR upload manually sets `x-auth-token` header
+- Session validation: `requireAuth` middleware → `requirePayment` middleware
+
+## Subscription Cancellation Flow
+
+1. Go to `/account` → click "Cancel Subscription"
+2. Step 1 dialog: warning + "Yes, Continue"
+3. Step 2 dialog: type `CANCEL` (exact) + enter account password
+4. Backend: verifies password (bcrypt), cancels Stripe subscription, marks access token cancelled
 
 ## Project Structure
 
 ```
 client/src/
   pages/
-    home.tsx              # Upload zone + sessions list
-    session.tsx           # Session detail, transcription, notes, downloads
-    paywall.tsx           # $15 purchase page
-    checkout-success.tsx  # Post-payment token issuance page
-  App.tsx                 # Dark mode + routing + PaymentGate component
+    auth.tsx               # Sign up/login with email + 5 OAuth placeholders
+    home.tsx               # Upload zone + sessions list + user menu
+    session.tsx            # Session detail, transcription, notes, downloads
+    paywall.tsx            # Plan selector (monthly/yearly)
+    checkout-success.tsx   # Post-payment verification
+    manage-subscription.tsx # Account info + cancel subscription
+  App.tsx                  # AuthContext, AppGate, routing
 
 server/
-  routes.ts         # All API endpoints (session + payment)
-  storage.ts        # In-memory session storage + PostgreSQL access token ops
-  db.ts             # Drizzle ORM database connection
-  stripeClient.ts   # Stripe client via Replit connector credentials
-  webhookHandlers.ts# Stripe webhook processing
-  seedStripe.ts     # One-time script to create $15 Stripe product
-  transcription.ts  # Whisper transcription + ffmpeg chunking
-  aiNotes.ts        # GPT/Claude note generation
-  export.ts         # TXT/PDF/DOCX export
+  auth.ts            # Password hashing, session management
+  db.ts              # Drizzle ORM database connection
+  routes.ts          # All API endpoints
+  storage.ts         # In-memory session storage + access token ops
+  stripeClient.ts    # Stripe client via Replit connector
+  webhookHandlers.ts # Stripe webhook processing
+  seedStripe.ts      # One-time product/price creation script
 
 shared/
-  schema.ts         # Drizzle access_tokens table + TypeScript types
+  schema.ts          # Drizzle tables (users, userSessions, accessTokens) + TypeScript types
 ```
-
-## Payment Flow
-
-1. User visits any protected route → `PaymentGate` checks localStorage for `dnd_access_token`
-2. No token → redirect to `/paywall`
-3. User clicks "Get Access — $15" → `POST /api/checkout` creates Stripe Checkout session
-4. Stripe redirects to `/checkout/success?session_id=...` after payment
-5. Frontend calls `POST /api/payment/verify { sessionId }` → backend verifies with Stripe
-6. Token created in `access_tokens` table, returned to frontend
-7. Token stored in localStorage, user redirected to home
 
 ## API Endpoints
 
-**Payment (public)**
-- `GET /api/payment/config` — Get Stripe publishable key
-- `POST /api/checkout` — Create Stripe checkout session
-- `POST /api/payment/verify` — Verify payment and issue access token
-- `GET /api/payment/validate?token=` — Validate an access token
+**Auth (public)**
+- `POST /api/auth/register` — `{ name, email, password }` → `{ token, user }`
+- `POST /api/auth/login` — `{ email, password }` → `{ token, user }`
+- `POST /api/auth/logout` → 200
+- `GET /api/auth/me` — returns `{ user, subscription }` (null if not authenticated)
 
-**Sessions (requires X-Access-Token header)**
+**Payment (public / auth-required)**
+- `GET /api/payment/config` — Stripe publishable key
+- `POST /api/checkout` (auth required) — `{ plan: "monthly" | "yearly" }` → `{ url }`
+- `POST /api/payment/verify` (auth required) — `{ sessionId }` → `{ success }`
+
+**Subscription (auth required)**
+- `GET /api/subscriptions/status` — subscription details from Stripe
+- `POST /api/subscriptions/cancel` — `{ confirm: "CANCEL", password }` → cancels
+
+**Sessions (auth + subscription required)**
 - `GET /api/sessions` — List all sessions
-- `GET /api/sessions/:id` — Get session by ID
-- `POST /api/sessions/upload` — Upload a recording (multipart/form-data)
-- `POST /api/sessions/:id/generate-notes` — Start AI note generation
+- `GET /api/sessions/:id` — Get session
+- `POST /api/sessions/upload` — Upload recording (multipart/form-data)
+- `POST /api/sessions/:id/generate-notes` — `{ model }` → start note generation
 - `GET /api/sessions/:id/download/:format` — Download notes (txt/pdf/docx)
-- `DELETE /api/sessions/:id` — Delete a session
+- `DELETE /api/sessions/:id` — Delete session
 
 **Stripe**
-- `POST /api/stripe/webhook` — Stripe webhook (registered before express.json())
+- `POST /api/stripe/webhook` — Registered BEFORE express.json()
 
-## Running
+## Stripe Seed Script
 
-The `Start application` workflow runs `npm run dev` which starts both the Express backend and Vite frontend on port 5000.
-
-## Stripe Product Seed
-
-Run once to create the $15 product in Stripe:
+Run once to create products/prices in Stripe:
 ```
 npx tsx server/seedStripe.ts
 ```
+
+## Running
+
+`npm run dev` starts Express backend + Vite frontend on port 5000.

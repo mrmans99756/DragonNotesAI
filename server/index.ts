@@ -6,6 +6,7 @@ import { runMigrations } from "stripe-replit-sync";
 import { getStripeSync } from "./stripeClient";
 import { WebhookHandlers } from "./webhookHandlers";
 import { ensureAccessTokensTable } from "./storage";
+import { ensureAuthTables } from "./auth";
 
 const app = express();
 const httpServer = createServer(app);
@@ -107,6 +108,7 @@ async function initStripe() {
 (async () => {
   // Initialize database tables and Stripe
   await ensureAccessTokensTable();
+  await ensureAuthTables();
   await initStripe();
 
   await registerRoutes(httpServer, app);
