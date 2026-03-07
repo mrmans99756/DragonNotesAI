@@ -1,5 +1,5 @@
-import { useState, useRef, useCallback } from "react";
-import { Link } from "wouter";
+import { useState, useRef, useCallback, useEffect } from "react";
+import { Link, useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-app-auth";
@@ -17,10 +17,38 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Scroll, Upload, FileAudio, FileVideo, Clock, ChevronRight,
-  Trash2, Swords, BookOpen, Sparkles, AlertCircle, User, LogOut, CreditCard,
+  Trash2, Swords, BookOpen, Sparkles, AlertCircle, User, LogOut, CreditCard, Crown, Timer,
 } from "lucide-react";
 import type { Session, SessionStatus } from "@shared/schema";
 import { supportedFormats, MAX_FILE_SIZE } from "@shared/schema";
+
+type FreeStatus = {
+  tier: "free" | "paid";
+  canUpload?: boolean;
+  nextAvailableAt?: string | null;
+  limits?: { maxSizeBytes: number; maxDurationSeconds: number; cooldownHours: number };
+};
+
+function useCooldownTimer(nextAvailableAt: string | null | undefined) {
+  const [remaining, setRemaining] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!nextAvailableAt) { setRemaining(null); return; }
+    const update = () => {
+      const diff = new Date(nextAvailableAt).getTime() - Date.now();
+      if (diff <= 0) { setRemaining(null); return; }
+      const h = Math.floor(diff / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      const s = Math.floor((diff % 60000) / 1000);
+      setRemaining(`${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`);
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [nextAvailableAt]);
+
+  return remaining;
+}
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
@@ -57,10 +85,13 @@ const STATUS_COLORS: Record<SessionStatus, string> = {
 
 const videoExts = ["mp4", "mov", "mkv", "wmv"];
 
+const FREE_LIMIT_CODES = ["FREE_SIZE_EXCEEDED", "FREE_COOLDOWN_ACTIVE", "FREE_DURATION_EXCEEDED"];
+
 export default function Home() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user, logout } = useAuth();
+  const [, navigate] = useLocation();
   const [dragOver, setDragOver] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadingName, setUploadingName] = useState<string>("");
@@ -77,6 +108,15 @@ export default function Home() {
       return hasActive ? 2000 : false;
     },
   });
+
+  const { data: freeStatus } = useQuery<FreeStatus>({
+    queryKey: ["/api/free-status"],
+    refetchInterval: 60000,
+  });
+
+  const cooldownDisplay = useCooldownTimer(
+    freeStatus?.tier === "free" ? freeStatus.nextAvailableAt : undefined
+  );
 
   const handleFile = useCallback(async (file: File) => {
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
@@ -121,9 +161,14 @@ export default function Home() {
       if (xhr.status === 201) {
         toast({ title: "Upload successful!", description: "Transcription has started." });
         queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/free-status"] });
       } else {
         try {
           const err = JSON.parse(xhr.responseText);
+          if (FREE_LIMIT_CODES.includes(err.code)) {
+            navigate("/paywall?reason=limit");
+            return;
+          }
           toast({ title: "Upload failed", description: err.error, variant: "destructive" });
         } catch {
           toast({ title: "Upload failed", variant: "destructive" });
@@ -138,7 +183,7 @@ export default function Home() {
     };
 
     xhr.send(formData);
-  }, [toast, queryClient]);
+  }, [toast, queryClient, navigate]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -151,7 +196,11 @@ export default function Home() {
     e.preventDefault();
     e.stopPropagation();
     try {
-      await fetch(`/api/sessions/${id}`, { method: "DELETE" });
+      const authToken = localStorage.getItem("dnd_auth_token");
+      await fetch(`/api/sessions/${id}`, {
+        method: "DELETE",
+        headers: authToken ? { "x-auth-token": authToken } : {},
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       toast({ title: "Session deleted" });
     } catch {
@@ -220,6 +269,40 @@ export default function Home() {
       </div>
 
       <div className="max-w-4xl mx-auto px-6 py-8 space-y-8">
+
+        {/* Free tier banner */}
+        {freeStatus?.tier === "free" && (
+          <div
+            data-testid="banner-free-tier"
+            className="rounded-md border border-amber-500/30 bg-amber-500/8 px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3"
+          >
+            <div className="flex items-center gap-2 flex-1">
+              <Crown className="h-4 w-4 text-amber-400 shrink-0" />
+              <div className="text-sm">
+                <span className="font-semibold text-amber-300">Free Account</span>
+                <span className="text-muted-foreground ml-2">
+                  1 upload per 48 hours · 50MB max · 2-hour recording max
+                </span>
+                {cooldownDisplay && (
+                  <span className="ml-3 inline-flex items-center gap-1 text-amber-400 font-mono text-xs">
+                    <Timer className="h-3 w-3" data-testid="icon-cooldown-timer" />
+                    <span data-testid="text-cooldown">{cooldownDisplay}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-amber-500/40 text-amber-300 hover:bg-amber-500/10 shrink-0 text-xs"
+              onClick={() => navigate("/paywall")}
+              data-testid="button-upgrade"
+            >
+              <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+              Upgrade to Pro
+            </Button>
+          </div>
+        )}
 
         {/* Upload Zone */}
         <div>

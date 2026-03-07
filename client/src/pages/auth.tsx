@@ -134,7 +134,7 @@ export default function Auth() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Registration failed");
       localStorage.setItem("dnd_auth_token", data.token);
-      navigate("/paywall");
+      navigate("/");
     } catch (err: any) {
       toast({ title: "Sign up failed", description: err.message, variant: "destructive" });
     } finally {

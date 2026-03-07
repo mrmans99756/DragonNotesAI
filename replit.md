@@ -36,15 +36,30 @@ A full-stack web app for transcribing D&D session recordings and generating AI-p
 
 ```
 Unauthenticated → /auth (sign up or sign in)
-Authenticated, no subscription → /paywall
-Authenticated + active subscription → main app (/ and /sessions/:id)
+Authenticated (any tier) → main app (/)
+Free tier limit hit → /paywall?reason=limit
 /account → accessible with auth (no subscription required)
+/paywall → accessible without subscription
 ```
 
 - Auth token: `dnd_auth_token` in localStorage, sent as `x-auth-token` header
 - All API requests intercepted via `window.fetch` override to attach header
 - XHR upload manually sets `x-auth-token` header
-- Session validation: `requireAuth` middleware → `requirePayment` middleware
+- Session validation: `requireAuth` middleware (all users allowed; free tier enforced per-request)
+
+## Free Tier
+
+Free (no subscription) users can use the app with limits enforced on the backend:
+- **50MB** max file size
+- **2 hours** max recording duration (checked via ffprobe)
+- **1 upload per 48 hours** cooldown
+
+Free tier endpoint: `GET /api/free-status` → `{ tier, canUpload, nextAvailableAt, limits }`
+
+When a free user hits a limit, the upload returns an error with a code (`FREE_SIZE_EXCEEDED`, `FREE_COOLDOWN_ACTIVE`, `FREE_DURATION_EXCEEDED`) and the frontend redirects to `/paywall?reason=limit`.
+
+Home page shows a free tier banner with limits + live countdown timer + "Upgrade to Pro" button.
+Sessions are scoped per user (`getSessionsByUserId`); users only see their own sessions.
 
 ## Subscription Cancellation Flow
 

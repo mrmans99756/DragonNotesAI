@@ -9,7 +9,7 @@ import { eq, sql } from "drizzle-orm";
 export interface IStorage {
   createSession(data: Omit<Session, "id" | "createdAt" | "updatedAt">): Promise<Session>;
   getSession(id: string): Promise<Session | undefined>;
-  getAllSessions(): Promise<Session[]>;
+  getSessionsByUserId(userId: string): Promise<Session[]>;
   updateSession(id: string, data: Partial<Session>): Promise<Session | undefined>;
   deleteSession(id: string): Promise<boolean>;
 }
@@ -29,10 +29,10 @@ export class MemStorage implements IStorage {
     return this.sessions.get(id);
   }
 
-  async getAllSessions(): Promise<Session[]> {
-    return Array.from(this.sessions.values()).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+  async getSessionsByUserId(userId: string): Promise<Session[]> {
+    return Array.from(this.sessions.values())
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   async updateSession(id: string, data: Partial<Session>): Promise<Session | undefined> {
