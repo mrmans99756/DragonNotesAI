@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const FEATURES = [
   { icon: Mic, title: "AI Transcription", desc: "Upload any recording up to 2GB — audio or video" },
-  { icon: Files, title: "Multi-Recording Upload", desc: "Upload up to 3 recordings per session — combine or split" },
+  { icon: Files, title: "Multi-Recording Upload", desc: "Upload up to 3 recordings per session" },
   { icon: BookOpen, title: "D&D Session Notes", desc: "Structured notes: events, NPCs, loot, lore & more" },
   { icon: Sparkles, title: "GPT-5.4 or Claude", desc: "Choose your AI model for note generation" },
   { icon: Download, title: "Export Anywhere", desc: "Download as TXT, PDF, or editable DOCX" },
