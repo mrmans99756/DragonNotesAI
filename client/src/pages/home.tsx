@@ -17,10 +17,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Scroll, Upload, FileAudio, FileVideo, Clock, ChevronRight,
-  Trash2, Swords, BookOpen, Sparkles, AlertCircle, User, LogOut, CreditCard, Crown, Timer,
+  Trash2, Swords, BookOpen, Sparkles, AlertCircle, User, LogOut, CreditCard, Crown, Timer, Files, X,
 } from "lucide-react";
 import type { Session, SessionStatus } from "@shared/schema";
-import { supportedFormats, MAX_FILE_SIZE } from "@shared/schema";
+import { supportedFormats, MAX_FILE_SIZE, MAX_FILES_PER_SESSION } from "@shared/schema";
 
 type FreeStatus = {
   tier: "free" | "paid";
@@ -95,6 +95,7 @@ export default function Home() {
   const [dragOver, setDragOver] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadingName, setUploadingName] = useState<string>("");
+  const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: sessions = [], isLoading } = useQuery<Omit<Session, "filePath">[]>({
@@ -113,6 +114,8 @@ export default function Home() {
     queryKey: ["/api/free-status"],
     refetchInterval: 60000,
   });
+
+  const isPaid = freeStatus?.tier === "paid";
 
   const cooldownDisplay = useCooldownTimer(
     freeStatus?.tier === "free" ? freeStatus.nextAvailableAt : undefined
@@ -188,9 +191,90 @@ export default function Home() {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
-  }, [handleFile]);
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length === 0) return;
+    if (files.length === 1) { handleFile(files[0]); return; }
+    if (!isPaid) {
+      toast({
+        title: "Multiple files require a paid account",
+        description: "Upgrade to upload up to 3 recordings at once.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (files.length > MAX_FILES_PER_SESSION) {
+      toast({ title: `Maximum ${MAX_FILES_PER_SESSION} files`, description: `Please select up to ${MAX_FILES_PER_SESSION} recordings.`, variant: "destructive" });
+      return;
+    }
+    const valid = files.every(f => {
+      const ext = f.name.split(".").pop()?.toLowerCase() || "";
+      return supportedFormats.includes(ext as any) && f.size <= MAX_FILE_SIZE;
+    });
+    if (!valid) {
+      toast({ title: "Invalid file(s)", description: "Check file formats and sizes (max 2GB each).", variant: "destructive" });
+      return;
+    }
+    setPendingFiles(files);
+  }, [handleFile, isPaid, toast]);
+
+  const handleMultiUpload = useCallback(async (mode: "same" | "separate") => {
+    if (!pendingFiles) return;
+    const files = pendingFiles;
+    setPendingFiles(null);
+
+    const formData = new FormData();
+    files.forEach(f => formData.append("files", f));
+    formData.append("sessionMode", mode);
+    if (mode === "same") {
+      formData.append("title", files.map(f => f.name.replace(/\.[^/.]+$/, "")).join(" + "));
+    }
+
+    const label = `${files.length} recording${files.length > 1 ? "s" : ""}`;
+    setUploadingName(label);
+    setUploadProgress(0);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/sessions/upload-multi");
+    const authToken = localStorage.getItem("dnd_auth_token");
+    if (authToken) xhr.setRequestHeader("x-auth-token", authToken);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) setUploadProgress(Math.round((e.loaded / e.total) * 100));
+    };
+
+    xhr.onload = () => {
+      setUploadProgress(null);
+      setUploadingName("");
+      if (xhr.status === 201) {
+        const result = JSON.parse(xhr.responseText);
+        if (result.mode === "same") {
+          toast({ title: "Uploads complete!", description: "All recordings are being transcribed together." });
+        } else {
+          toast({ title: `${files.length} sessions created!`, description: "Each recording is being transcribed separately." });
+        }
+        queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      } else {
+        try {
+          const err = JSON.parse(xhr.responseText);
+          if (err.code === "PAID_REQUIRED" || FREE_LIMIT_CODES.includes(err.code)) {
+            navigate("/paywall?reason=limit");
+            return;
+          }
+          toast({ title: "Upload failed", description: err.error, variant: "destructive" });
+        } catch {
+          toast({ title: "Upload failed", variant: "destructive" });
+        }
+      }
+    };
+
+    xhr.onerror = () => {
+      setUploadProgress(null);
+      setUploadingName("");
+      toast({ title: "Upload failed", description: "Network error occurred.", variant: "destructive" });
+    };
+
+    xhr.send(formData);
+  }, [pendingFiles, toast, queryClient, navigate]);
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -329,11 +413,28 @@ export default function Home() {
               ref={fileInputRef}
               type="file"
               accept={supportedFormats.map(f => `.${f}`).join(",")}
+              multiple={isPaid}
               className="hidden"
               data-testid="input-file"
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleFile(file);
+                const files = Array.from(e.target.files ?? []);
+                if (files.length === 0) { e.target.value = ""; return; }
+                if (files.length === 1) { handleFile(files[0]); }
+                else if (!isPaid) {
+                  toast({ title: "Multiple files require a paid account", description: "Upgrade to upload up to 3 recordings at once.", variant: "destructive" });
+                } else if (files.length > MAX_FILES_PER_SESSION) {
+                  toast({ title: `Maximum ${MAX_FILES_PER_SESSION} files`, variant: "destructive" });
+                } else {
+                  const valid = files.every(f => {
+                    const ext = f.name.split(".").pop()?.toLowerCase() || "";
+                    return supportedFormats.includes(ext as any) && f.size <= MAX_FILE_SIZE;
+                  });
+                  if (!valid) {
+                    toast({ title: "Invalid file(s)", description: "Check formats and sizes (max 2GB each).", variant: "destructive" });
+                  } else {
+                    setPendingFiles(files);
+                  }
+                }
                 e.target.value = "";
               }}
             />
@@ -363,10 +464,12 @@ export default function Home() {
                     </div>
                   </div>
                   <p className="text-lg font-medium text-foreground mb-1">
-                    Drop your recording here
+                    {isPaid ? "Drop up to 3 recordings here" : "Drop your recording here"}
                   </p>
                   <p className="text-sm text-muted-foreground mb-4">
-                    or click to browse — up to 2GB
+                    {isPaid
+                      ? `or click to browse — up to ${MAX_FILES_PER_SESSION} files, 2GB each`
+                      : "or click to browse — up to 2GB"}
                   </p>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     <div className="text-xs text-muted-foreground border border-border rounded px-2 py-0.5 bg-muted/50">
@@ -387,7 +490,8 @@ export default function Home() {
           {[
             { icon: Swords, label: "Combat Notes" },
             { icon: BookOpen, label: "Story Recap" },
-            { icon: Sparkles, label: "GPT-4 or Claude" },
+            { icon: Sparkles, label: isPaid ? "GPT-5.4 or Claude" : "GPT-4 or Claude" },
+            ...(isPaid ? [{ icon: Files, label: "Up to 3 recordings" }] : []),
           ].map(({ icon: Icon, label }) => (
             <div key={label} className="flex items-center gap-1.5 text-xs text-muted-foreground border border-border rounded-full px-3 py-1 bg-card">
               <Icon className="h-3.5 w-3.5 text-primary" />
@@ -485,6 +589,79 @@ export default function Home() {
           )}
         </div>
       </div>
+
+      {/* Multi-file session mode dialog */}
+      {pendingFiles && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          data-testid="dialog-session-mode"
+          onClick={(e) => { if (e.target === e.currentTarget) setPendingFiles(null); }}
+        >
+          <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-md mx-4 p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <Files className="h-5 w-5 text-primary" />
+                  <h3 className="font-semibold text-foreground text-lg">Multiple Recordings</h3>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  You've selected <span className="font-medium text-foreground">{pendingFiles.length} recordings</span>. How should they be processed?
+                </p>
+              </div>
+              <button
+                data-testid="button-close-dialog"
+                onClick={() => setPendingFiles(null)}
+                className="text-muted-foreground hover:text-foreground transition-colors shrink-0 mt-0.5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="text-xs text-muted-foreground bg-muted/40 rounded px-3 py-2 space-y-0.5">
+              {pendingFiles.map((f, i) => (
+                <div key={i} className="flex items-center gap-1.5" data-testid={`text-pending-file-${i}`}>
+                  <FileAudio className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{f.name}</span>
+                  <span className="ml-auto shrink-0 opacity-60">{(f.size / 1024 / 1024).toFixed(1)} MB</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                data-testid="button-mode-same"
+                onClick={() => handleMultiUpload("same")}
+                className="flex flex-col items-center gap-2 p-4 rounded-md border border-border bg-card hover:border-primary hover:bg-primary/5 transition-all text-left group"
+              >
+                <Scroll className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />
+                <div>
+                  <p className="font-medium text-sm text-foreground text-center">Same Session</p>
+                  <p className="text-xs text-muted-foreground text-center mt-0.5">
+                    Combine into one transcript
+                  </p>
+                </div>
+              </button>
+              <button
+                data-testid="button-mode-separate"
+                onClick={() => handleMultiUpload("separate")}
+                className="flex flex-col items-center gap-2 p-4 rounded-md border border-border bg-card hover:border-primary hover:bg-primary/5 transition-all text-left group"
+              >
+                <Files className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />
+                <div>
+                  <p className="font-medium text-sm text-foreground text-center">Separate Sessions</p>
+                  <p className="text-xs text-muted-foreground text-center mt-0.5">
+                    One session per recording
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            <p className="text-xs text-muted-foreground text-center">
+              All recordings will be transcribed using Whisper AI
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

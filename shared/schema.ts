@@ -66,6 +66,8 @@ export interface Session {
   fileSize: number;
   mimeType: string;
   filePath: string;
+  additionalFilePaths?: string[];
+  recordingCount?: number;
   status: SessionStatus;
   errorMessage?: string;
   transcription?: string;
@@ -74,6 +76,8 @@ export interface Session {
   createdAt: string;
   updatedAt: string;
 }
+
+export const MAX_FILES_PER_SESSION = 3;
 
 export const FREE_MAX_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 export const FREE_MAX_DURATION_SECONDS = 2 * 60 * 60; // 2 hours
