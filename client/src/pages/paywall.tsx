@@ -68,7 +68,7 @@ export default function Paywall() {
             className="text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-4 w-4 mr-1.5" />
-            Back to Home
+            Back
           </Button>
         </div>
       </div>
