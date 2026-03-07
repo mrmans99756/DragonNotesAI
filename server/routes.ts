@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
+import { setupAuth } from "./replit_integrations/auth";
 import multer from "multer";
 import { join, extname } from "path";
 import { existsSync } from "fs";
@@ -125,6 +126,9 @@ async function getSubscriptionDetails(subscriptionId: string) {
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+
+  // ── Replit Auth (OIDC — handles /api/login and /api/callback for social login) ──
+  await setupAuth(app);
 
   // ── Auth endpoints ───────────────────────────────────────────────────────
 
