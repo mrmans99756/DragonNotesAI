@@ -37,6 +37,7 @@ import {
   FREE_MAX_SIZE_BYTES,
   FREE_MAX_DURATION_SECONDS,
   FREE_COOLDOWN_MS,
+  PREMIUM_MODELS,
   supportedFormats,
 } from "@shared/schema";
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
@@ -566,7 +567,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (session.userId !== req.user!.id) return res.status(403).json({ error: "Forbidden" });
     if (!session.transcription) return res.status(400).json({ error: "No transcription yet" });
 
-    const model: AIModel = req.body.model === "gpt-4o" ? "gpt-4o" : "claude-sonnet-4-6";
+    const validModels: AIModel[] = ["gpt-4o", "claude-sonnet-4-6", "o3"];
+    const requestedModel = req.body.model as AIModel;
+    const model: AIModel = validModels.includes(requestedModel) ? requestedModel : "claude-sonnet-4-6";
+
+    if (PREMIUM_MODELS.includes(model)) {
+      const paid = await isPaidUser(req.user!.id);
+      if (!paid) {
+        return res.status(403).json({
+          error: "ChatGPT o3 is a paid-only feature. Upgrade to access it.",
+          code: "PREMIUM_MODEL_REQUIRED",
+        });
+      }
+    }
 
     try {
       await storage.updateSession(session.id, { status: "generating_notes", model });

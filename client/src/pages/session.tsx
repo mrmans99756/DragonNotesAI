@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, Link } from "wouter";
+import { useParams, Link, useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -11,9 +11,12 @@ import {
   ArrowLeft, Scroll, FileText, FileType, FileDown,
   Sparkles, ChevronDown, ChevronUp, Loader2, AlertCircle,
   CheckCircle2, Mic, Brain, BookOpen, Download,
-  Swords, Users, MapPin, Star, Coins, Shield,
+  Swords, Users, MapPin, Star, Coins, Shield, Lock,
 } from "lucide-react";
 import type { Session, SessionStatus, AIModel } from "@shared/schema";
+import { PREMIUM_MODELS } from "@shared/schema";
+
+type FreeStatus = { tier: "free" | "paid" };
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
@@ -181,6 +184,7 @@ export default function Session() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [, navigate] = useLocation();
   const [showTranscription, setShowTranscription] = useState(false);
   const [selectedModel, setSelectedModel] = useState<AIModel>("claude-sonnet-4-6");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -194,6 +198,12 @@ export default function Session() {
     },
   });
 
+  const { data: freeStatus } = useQuery<FreeStatus>({
+    queryKey: ["/api/free-status"],
+  });
+
+  const isPaid = freeStatus?.tier === "paid";
+
   const handleGenerateNotes = async () => {
     if (!session) return;
     setIsGenerating(true);
@@ -202,6 +212,16 @@ export default function Session() {
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
       toast({ title: "Note generation started!", description: "This may take a moment..." });
     } catch (err: any) {
+      try {
+        const jsonStart = err?.message?.indexOf("{");
+        if (jsonStart !== -1) {
+          const parsed = JSON.parse(err.message.slice(jsonStart));
+          if (parsed?.code === "PREMIUM_MODEL_REQUIRED") {
+            navigate("/paywall?reason=limit");
+            return;
+          }
+        }
+      } catch {}
       toast({ title: "Failed to start note generation", description: err.message, variant: "destructive" });
     } finally {
       setIsGenerating(false);
@@ -335,23 +355,44 @@ export default function Session() {
                   {/* Model Selector */}
                   <div className="flex flex-wrap gap-2 mb-4">
                     {([
-                      { value: "claude-sonnet-4-6", label: "Claude Sonnet", desc: "Balanced & detailed" },
-                      { value: "gpt-4o", label: "GPT-4", desc: "Creative & thorough" },
-                    ] as { value: AIModel; label: string; desc: string }[]).map((m) => (
-                      <button
-                        key={m.value}
-                        data-testid={`button-model-${m.value}`}
-                        onClick={() => setSelectedModel(m.value)}
-                        className={`px-3 py-2 rounded-md border text-sm text-left transition-all ${
-                          selectedModel === m.value
-                            ? "border-primary bg-primary/10 text-foreground"
-                            : "border-border bg-card text-muted-foreground hover-elevate"
-                        }`}
-                      >
-                        <div className="font-medium">{m.label}</div>
-                        <div className="text-xs opacity-70">{m.desc}</div>
-                      </button>
-                    ))}
+                      { value: "claude-sonnet-4-6", label: "Claude Sonnet", desc: "Balanced & detailed", premium: false },
+                      { value: "gpt-4o", label: "GPT-4", desc: "Creative & thorough", premium: false },
+                      { value: "o3", label: "ChatGPT o3", desc: "Newest · Most powerful", premium: true },
+                    ] as { value: AIModel; label: string; desc: string; premium: boolean }[]).map((m) => {
+                      const locked = m.premium && !isPaid;
+                      return (
+                        <button
+                          key={m.value}
+                          data-testid={`button-model-${m.value}`}
+                          onClick={() => {
+                            if (locked) {
+                              navigate("/paywall");
+                            } else {
+                              setSelectedModel(m.value);
+                            }
+                          }}
+                          title={locked ? "Upgrade to access ChatGPT o3" : undefined}
+                          className={`relative px-3 py-2 rounded-md border text-sm text-left transition-all ${
+                            locked
+                              ? "border-border bg-card opacity-50 cursor-pointer"
+                              : selectedModel === m.value
+                              ? "border-primary bg-primary/10 text-foreground"
+                              : "border-border bg-card text-muted-foreground hover-elevate"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-medium">{m.label}</span>
+                            {m.premium && (
+                              <Badge className="text-[10px] px-1 py-0 h-4 bg-amber-500/20 text-amber-400 border-amber-500/30">
+                                Pro
+                              </Badge>
+                            )}
+                            {locked && <Lock className="h-3 w-3 text-muted-foreground" />}
+                          </div>
+                          <div className="text-xs opacity-70">{m.desc}</div>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <Button
@@ -398,7 +439,7 @@ export default function Session() {
                   Session Notes
                   {session.model && (
                     <Badge variant="outline" className="text-xs font-normal">
-                      {session.model === "gpt-4o" ? "GPT-4" : "Claude Sonnet"}
+                      {session.model === "gpt-4o" ? "GPT-4" : session.model === "o3" ? "ChatGPT o3" : "Claude Sonnet"}
                     </Badge>
                   )}
                 </CardTitle>
