@@ -3,8 +3,8 @@
  *   npx tsx server/seedStripe.ts
  *
  * Plans:
- *   - Monthly: $15/month with 14-day free trial
- *   - Yearly:  $120/year (no trial)
+ *   - Monthly: $20/month with 14-day free trial
+ *   - Yearly:  $180/year (no trial)
  */
 import { getUncachableStripeClient } from "./stripeClient";
 
@@ -31,38 +31,38 @@ import { getUncachableStripeClient } from "./stripeClient";
 
   const allPrices = await stripe.prices.list({ product: productId, active: true, limit: 20 });
 
-  // Monthly — $15/month
+  // Monthly — $20/month
   const hasMonthly = allPrices.data.some(
-    (p) => p.unit_amount === 1500 && p.recurring?.interval === "month"
+    (p) => p.unit_amount === 2000 && p.recurring?.interval === "month"
   );
   if (hasMonthly) {
-    console.log("✓ Monthly price already exists: $15.00/month");
+    console.log("✓ Monthly price already exists: $20.00/month");
   } else {
     const price = await stripe.prices.create({
       product: productId,
-      unit_amount: 1500,
+      unit_amount: 2000,
       currency: "usd",
       recurring: { interval: "month" },
       metadata: { plan: "monthly" },
     });
-    console.log(`✓ Created monthly price: $15.00/month (${price.id})`);
+    console.log(`✓ Created monthly price: $20.00/month (${price.id})`);
   }
 
-  // Yearly — $120/year
+  // Yearly — $180/year
   const hasYearly = allPrices.data.some(
-    (p) => p.unit_amount === 12000 && p.recurring?.interval === "year"
+    (p) => p.unit_amount === 18000 && p.recurring?.interval === "year"
   );
   if (hasYearly) {
-    console.log("✓ Yearly price already exists: $120.00/year");
+    console.log("✓ Yearly price already exists: $180.00/year");
   } else {
     const price = await stripe.prices.create({
       product: productId,
-      unit_amount: 12000,
+      unit_amount: 18000,
       currency: "usd",
       recurring: { interval: "year" },
       metadata: { plan: "yearly" },
     });
-    console.log(`✓ Created yearly price: $120.00/year (${price.id})`);
+    console.log(`✓ Created yearly price: $180.00/year (${price.id})`);
   }
 
   // Archive any old one-time prices
