@@ -13,8 +13,8 @@ import Terms from "@/pages/terms";
 import NotFound from "@/pages/not-found";
 import { CookieConsent } from "@/components/cookie-consent";
 import { AuthProvider, useAuth } from "@/hooks/use-app-auth";
+import DragonLoader from "@/components/dragon-loader";
 import { useEffect } from "react";
-import { Loader2 } from "lucide-react";
 
 // Pick up social_token from URL (set after Replit OIDC callback)
 (() => {
@@ -61,11 +61,7 @@ function AppGate({ children }: { children: React.ReactNode }) {
   }, [user, isLoading, path]);
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="h-8 w-8 text-primary animate-spin" />
-      </div>
-    );
+    return <DragonLoader />;
   }
 
   return <>{children}</>;
