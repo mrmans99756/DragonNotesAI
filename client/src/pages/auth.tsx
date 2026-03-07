@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { useLocation } from "wouter";
+import { useState, useCallback } from "react";
+import { useLocation, Link } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Scroll, Mail, Eye, EyeOff, Loader2, Shield } from "lucide-react";
+import { Scroll, Mail, Eye, EyeOff, Loader2, Shield, RefreshCw, ExternalLink } from "lucide-react";
 import { SiGoogle, SiDiscord, SiFacebook, SiApple } from "react-icons/si";
 
 function SiMicrosoft({ className }: { className?: string }) {
@@ -30,12 +30,37 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
+import { Checkbox } from "@/components/ui/checkbox";
+
+// ── CAPTCHA helper ─────────────────────────────────────────────────────────
+
+type Captcha = { question: string; answer: number };
+
+const OPS = [
+  { sym: "+", fn: (a: number, b: number) => a + b },
+  { sym: "−", fn: (a: number, b: number) => a - b },
+  { sym: "×", fn: (a: number, b: number) => a * b },
+];
+
+function generateCaptcha(): Captcha {
+  const op = OPS[Math.floor(Math.random() * OPS.length)];
+  const a = Math.floor(Math.random() * 9) + 1;
+  const b = op.sym === "−"
+    ? Math.floor(Math.random() * a) + 1
+    : Math.floor(Math.random() * 9) + 1;
+  return { question: `${a} ${op.sym} ${b}`, answer: op.fn(a, b) };
+}
+
+// ── Schemas ───────────────────────────────────────────────────────────────
 
 const signUpSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
   email: z.string().email("Enter a valid email"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   confirmPassword: z.string(),
+  agreedToTerms: z.boolean().refine((v) => v === true, {
+    message: "You must agree to the Terms of Service to continue",
+  }),
 }).refine((d) => d.password === d.confirmPassword, {
   message: "Passwords do not match",
   path: ["confirmPassword"],
@@ -60,10 +85,19 @@ export default function Auth() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captcha, setCaptcha] = useState<Captcha>(() => generateCaptcha());
+  const [captchaInput, setCaptchaInput] = useState("");
+  const [captchaError, setCaptchaError] = useState("");
+
+  const refreshCaptcha = useCallback(() => {
+    setCaptcha(generateCaptcha());
+    setCaptchaInput("");
+    setCaptchaError("");
+  }, []);
 
   const signUpForm = useForm<z.infer<typeof signUpSchema>>({
     resolver: zodResolver(signUpSchema),
-    defaultValues: { name: "", email: "", password: "", confirmPassword: "" },
+    defaultValues: { name: "", email: "", password: "", confirmPassword: "", agreedToTerms: false },
   });
 
   const signInForm = useForm<z.infer<typeof signInSchema>>({
@@ -83,6 +117,13 @@ export default function Auth() {
   };
 
   const handleSignUp = async (values: z.infer<typeof signUpSchema>) => {
+    const userAnswer = parseInt(captchaInput.trim(), 10);
+    if (isNaN(userAnswer) || userAnswer !== captcha.answer) {
+      setCaptchaError("Incorrect answer — please try again");
+      refreshCaptcha();
+      return;
+    }
+    setCaptchaError("");
     setLoading(true);
     try {
       const res = await fetch("/api/auth/register", {
@@ -298,6 +339,74 @@ export default function Auth() {
                           </FormItem>
                         )}
                       />
+                      {/* CAPTCHA */}
+                      <div className="space-y-2" data-testid="captcha-section">
+                        <label className="text-sm font-medium text-foreground">
+                          Verify you are human
+                        </label>
+                        <div className="flex items-center gap-3">
+                          <div className="flex-1 rounded-md border border-border bg-muted/40 px-4 py-2.5 font-mono text-base font-bold text-foreground tracking-widest select-none">
+                            {captcha.question} = ?
+                          </div>
+                          <button
+                            type="button"
+                            onClick={refreshCaptcha}
+                            className="p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                            title="New challenge"
+                            data-testid="button-refresh-captcha"
+                          >
+                            <RefreshCw className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          placeholder="Your answer"
+                          value={captchaInput}
+                          onChange={(e) => {
+                            setCaptchaInput(e.target.value);
+                            if (captchaError) setCaptchaError("");
+                          }}
+                          className={captchaError ? "border-destructive focus-visible:ring-destructive" : ""}
+                          data-testid="input-captcha"
+                        />
+                        {captchaError && (
+                          <p className="text-xs text-destructive" data-testid="captcha-error">{captchaError}</p>
+                        )}
+                      </div>
+
+                      {/* Terms of Service */}
+                      <FormField
+                        control={signUpForm.control}
+                        name="agreedToTerms"
+                        render={({ field }) => (
+                          <FormItem className="flex flex-row items-start space-x-3 space-y-0">
+                            <FormControl>
+                              <Checkbox
+                                checked={field.value}
+                                onCheckedChange={field.onChange}
+                                data-testid="checkbox-terms"
+                              />
+                            </FormControl>
+                            <div className="space-y-1 leading-none">
+                              <FormLabel className="text-sm font-normal cursor-pointer">
+                                I agree to the{" "}
+                                <Link
+                                  href="/terms"
+                                  target="_blank"
+                                  className="text-primary hover:underline inline-flex items-center gap-0.5"
+                                  data-testid="link-terms"
+                                >
+                                  Terms of Service
+                                  <ExternalLink className="h-3 w-3 ml-0.5" />
+                                </Link>
+                              </FormLabel>
+                              <FormMessage />
+                            </div>
+                          </FormItem>
+                        )}
+                      />
+
                       <Button type="submit" className="w-full" disabled={loading} data-testid="button-signup">
                         {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Mail className="h-4 w-4 mr-2" />}
                         Create Account
