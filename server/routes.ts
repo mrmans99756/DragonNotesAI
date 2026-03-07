@@ -38,6 +38,7 @@ import {
   FREE_MAX_DURATION_SECONDS,
   FREE_COOLDOWN_MS,
   PREMIUM_MODELS,
+  MAX_FILES_PER_SESSION,
   supportedFormats,
 } from "@shared/schema";
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
@@ -91,7 +92,7 @@ function fileFilter(_req: Request, file: Express.Multer.File, cb: multer.FileFil
   const ext = extname(file.originalname).toLowerCase().replace(".", "");
   const validExts = [...supportedFormats] as string[];
   const validMimes = [
-    "video/mp4", "video/quicktime", "video/x-matroska", "video/x-ms-wmv",
+    "video/mp4", "video/quicktime", "video/x-matroska", "video/x-ms-wmv", "video/webm",
     "audio/mpeg", "audio/wav", "audio/x-wav", "audio/flac", "audio/x-flac",
     "audio/aac", "audio/x-aac", "audio/mp4", "audio/ogg", "audio/aiff",
     "audio/x-aiff", "audio/x-m4a", "audio/alac", "audio/x-ms-wma",
@@ -105,6 +106,12 @@ function fileFilter(_req: Request, file: Express.Multer.File, cb: multer.FileFil
 }
 
 const upload = multer({
+  storage: multerStorage,
+  limits: { fileSize: MAX_FILE_SIZE },
+  fileFilter,
+});
+
+const uploadMulti = multer({
   storage: multerStorage,
   limits: { fileSize: MAX_FILE_SIZE },
   fileFilter,
@@ -486,6 +493,78 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // ── Multi-file upload (paid only, up to 3 files) ─────────────────────────
+
+  app.post("/api/sessions/upload-multi", requireAuth, (req: Request & { user?: User }, res: Response) => {
+    uploadMulti.array("files", MAX_FILES_PER_SESSION)(req, res, async (err) => {
+      if (err instanceof multer.MulterError) {
+        if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "One or more files exceed the 2GB limit." });
+        return res.status(400).json({ error: `Upload error: ${err.message}` });
+      }
+      if (err) return res.status(400).json({ error: err.message });
+
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) return res.status(400).json({ error: "No files uploaded." });
+      if (files.length > MAX_FILES_PER_SESSION) {
+        for (const f of files) await unlink(f.path).catch(() => {});
+        return res.status(400).json({ error: `Maximum ${MAX_FILES_PER_SESSION} files per upload.` });
+      }
+
+      const userId = req.user!.id;
+      const paid = await isPaidUser(userId);
+      if (!paid) {
+        for (const f of files) await unlink(f.path).catch(() => {});
+        return res.status(403).json({ error: "Uploading multiple files requires a paid account.", code: "PAID_REQUIRED" });
+      }
+
+      const sessionMode = req.body.sessionMode as "same" | "separate";
+      const baseTitle = req.body.title?.trim() || "Session Recording";
+
+      try {
+        if (sessionMode === "same") {
+          const session = await storage.createSession({
+            userId,
+            title: baseTitle,
+            fileName: files.map(f => f.originalname).join(", "),
+            fileSize: files.reduce((sum, f) => sum + f.size, 0),
+            mimeType: files[0].mimetype,
+            filePath: files[0].path,
+            additionalFilePaths: files.slice(1).map(f => f.path),
+            recordingCount: files.length,
+            status: "transcribing",
+          });
+          res.status(201).json({ mode: "same", id: session.id });
+          processMultiTranscription(
+            session.id,
+            files.map(f => f.path),
+            files.map(f => f.mimetype)
+          );
+        } else {
+          const sessions = [];
+          for (let i = 0; i < files.length; i++) {
+            const f = files[i];
+            const session = await storage.createSession({
+              userId,
+              title: `${baseTitle} — Part ${i + 1}`,
+              fileName: f.originalname,
+              fileSize: f.size,
+              mimeType: f.mimetype,
+              filePath: f.path,
+              recordingCount: 1,
+              status: "transcribing",
+            });
+            sessions.push(session);
+            processTranscription(session.id, f.path, f.mimetype);
+          }
+          res.status(201).json({ mode: "separate", ids: sessions.map(s => s.id) });
+        }
+      } catch {
+        for (const f of files) await unlink(f.path).catch(() => {});
+        res.status(500).json({ error: "Failed to create session(s)" });
+      }
+    });
+  });
+
   app.post("/api/sessions/upload", requireAuth, (req: Request & { user?: User }, res: Response) => {
     upload.single("file")(req, res, async (err) => {
       if (err instanceof multer.MulterError) {
@@ -635,6 +714,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (session.filePath && existsSync(session.filePath)) {
       await unlink(session.filePath).catch(() => {});
     }
+    for (const p of session.additionalFilePaths ?? []) {
+      if (existsSync(p)) await unlink(p).catch(() => {});
+    }
     await storage.deleteSession(session.id);
     res.status(204).send();
   });
@@ -656,5 +738,32 @@ async function processTranscription(sessionId: string, filePath: string, mimeTyp
     });
   } finally {
     if (existsSync(filePath)) await unlink(filePath).catch(() => {});
+  }
+}
+
+async function processMultiTranscription(sessionId: string, filePaths: string[], mimeTypes: string[]) {
+  try {
+    const parts: string[] = [];
+    for (let i = 0; i < filePaths.length; i++) {
+      console.log(`[Session ${sessionId}] Transcribing recording ${i + 1} of ${filePaths.length}...`);
+      const transcription = await transcribeFile(
+        filePaths[i],
+        mimeTypes[i],
+        (msg) => console.log(`[Session ${sessionId}] Recording ${i + 1}: ${msg}`)
+      );
+      parts.push(`--- Recording ${i + 1} of ${filePaths.length} ---\n\n${transcription}`);
+    }
+    const combined = parts.join("\n\n");
+    await storage.updateSession(sessionId, { status: "transcribed", transcription: combined });
+  } catch (err: any) {
+    console.error(`Multi-transcription failed for ${sessionId}:`, err);
+    await storage.updateSession(sessionId, {
+      status: "error",
+      errorMessage: err?.message || "Transcription failed",
+    });
+  } finally {
+    for (const p of filePaths) {
+      if (existsSync(p)) await unlink(p).catch(() => {});
+    }
   }
 }
