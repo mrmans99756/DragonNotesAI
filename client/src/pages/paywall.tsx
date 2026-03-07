@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star, AlertCircle, Files } from "lucide-react";
+import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star, AlertCircle, Files, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -20,7 +20,7 @@ type Plan = "monthly" | "yearly";
 
 export default function Paywall() {
   const { toast } = useToast();
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const hitLimit = new URLSearchParams(window.location.search).get("reason") === "limit";
   const [loading, setLoading] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<Plan>("monthly");
@@ -59,6 +59,18 @@ export default function Paywall() {
         <span className="font-bold text-foreground" style={{ fontFamily: "Playfair Display, serif" }}>
           Session Chronicle
         </span>
+        <div className="ml-auto">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate("/")}
+            data-testid="button-home"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4 mr-1.5" />
+            Back to Home
+          </Button>
+        </div>
       </div>
 
       {/* Main content */}
