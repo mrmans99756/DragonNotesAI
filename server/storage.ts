@@ -1,5 +1,10 @@
 import { randomUUID } from "crypto";
 import type { Session, SessionStatus, AIModel } from "@shared/schema";
+import { accessTokens } from "@shared/schema";
+import { db } from "./db";
+import { eq, sql } from "drizzle-orm";
+
+// ── In-memory session storage ──────────────────────────────────────────────
 
 export interface IStorage {
   createSession(data: Omit<Session, "id" | "createdAt" | "updatedAt">): Promise<Session>;
@@ -44,3 +49,49 @@ export class MemStorage implements IStorage {
 }
 
 export const storage = new MemStorage();
+
+// ── PostgreSQL access token storage ───────────────────────────────────────
+
+export async function ensureAccessTokensTable() {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS access_tokens (
+      id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+      token TEXT NOT NULL UNIQUE,
+      stripe_session_id TEXT NOT NULL UNIQUE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+      expires_at TIMESTAMP NOT NULL
+    )
+  `);
+}
+
+export async function createAccessToken(stripeSessionId: string): Promise<string> {
+  const token = randomUUID();
+  const expiresAt = new Date();
+  expiresAt.setFullYear(expiresAt.getFullYear() + 1); // 1-year access
+
+  await db.insert(accessTokens).values({
+    token,
+    stripeSessionId,
+    expiresAt,
+  });
+
+  return token;
+}
+
+export async function validateAccessToken(token: string): Promise<boolean> {
+  const [row] = await db
+    .select()
+    .from(accessTokens)
+    .where(eq(accessTokens.token, token));
+
+  if (!row) return false;
+  return new Date(row.expiresAt) > new Date();
+}
+
+export async function getTokenBySessionId(sessionId: string): Promise<string | null> {
+  const [row] = await db
+    .select()
+    .from(accessTokens)
+    .where(eq(accessTokens.stripeSessionId, sessionId));
+  return row?.token ?? null;
+}
