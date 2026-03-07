@@ -83,7 +83,7 @@ const STATUS_COLORS: Record<SessionStatus, string> = {
   error: "bg-destructive/20 text-destructive border-destructive/30",
 };
 
-const videoExts = ["mp4", "mov", "mkv", "wmv"];
+const videoExts = ["mp4", "mov", "mkv", "wmv", "webm"];
 
 const FREE_LIMIT_CODES = ["FREE_SIZE_EXCEEDED", "FREE_COOLDOWN_ACTIVE", "FREE_DURATION_EXCEEDED"];
 
