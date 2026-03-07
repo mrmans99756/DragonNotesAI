@@ -88,26 +88,33 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const stripe = await getUncachableStripeClient();
       const origin = `${req.protocol}://${req.get("host")}`;
+      const plan: "monthly" | "yearly" = req.body?.plan === "yearly" ? "yearly" : "monthly";
 
-      // Get the $15/month recurring product
       const prices = await stripe.prices.list({ active: true, limit: 20 });
-      const price = prices.data.find(
-        (p) => p.unit_amount === 1500 && p.recurring?.interval === "month"
-      );
+      const price =
+        plan === "yearly"
+          ? prices.data.find((p) => p.unit_amount === 12000 && p.recurring?.interval === "year")
+          : prices.data.find((p) => p.unit_amount === 1500 && p.recurring?.interval === "month");
 
       if (!price) {
         return res.status(400).json({ error: "Product not configured yet. Please run the seed script." });
       }
 
-      const session = await stripe.checkout.sessions.create({
+      const sessionParams: any = {
         payment_method_types: ["card"],
         line_items: [{ price: price.id, quantity: 1 }],
         mode: "subscription",
         success_url: `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/paywall`,
-        metadata: { product: "session_chronicle_access" },
-      });
+        metadata: { product: "session_chronicle_access", plan },
+      };
 
+      // Monthly plan gets a 14-day free trial
+      if (plan === "monthly") {
+        sessionParams.subscription_data = { trial_period_days: 14 };
+      }
+
+      const session = await stripe.checkout.sessions.create(sessionParams);
       res.json({ url: session.url });
     } catch (err: any) {
       console.error("Checkout error:", err);
@@ -133,14 +140,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       const isValid =
         session.payment_status === "paid" ||
+        session.payment_status === "no_payment_required" || // free trial
         (session.mode === "subscription" && session.status === "complete");
 
       if (!isValid) {
         return res.status(400).json({ error: "Payment not completed", success: false });
       }
 
+      // Determine expiry based on plan
+      const plan = session.metadata?.plan ?? "monthly";
+      const expiresAt = new Date();
+      if (plan === "yearly") {
+        expiresAt.setDate(expiresAt.getDate() + 370); // ~13 months
+      } else {
+        expiresAt.setDate(expiresAt.getDate() + 35); // ~5 weeks (covers monthly cycle)
+      }
+
       // Create access token
-      const token = await createAccessToken(sessionId);
+      const token = await createAccessToken(sessionId, expiresAt);
       res.json({ token, success: true });
     } catch (err: any) {
       console.error("Verify error:", err);
