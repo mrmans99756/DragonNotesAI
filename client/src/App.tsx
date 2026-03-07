@@ -1,5 +1,5 @@
 import { Switch, Route, useLocation } from "wouter";
-import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -9,8 +9,11 @@ import Paywall from "@/pages/paywall";
 import CheckoutSuccess from "@/pages/checkout-success";
 import AuthPage from "@/pages/auth";
 import ManageSubscription from "@/pages/manage-subscription";
+import Terms from "@/pages/terms";
 import NotFound from "@/pages/not-found";
-import { useEffect, createContext, useContext } from "react";
+import { CookieConsent } from "@/components/cookie-consent";
+import { AuthProvider, useAuth } from "@/hooks/use-app-auth";
+import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 
 // Pick up social_token from URL (set after Replit OIDC callback)
@@ -37,61 +40,6 @@ window.fetch = async (input, init = {}) => {
   return origFetch(input, init);
 };
 
-// ── Auth context ──────────────────────────────────────────────────────────
-
-type SubscriptionInfo = {
-  plan: string;
-  status: string;
-  currentPeriodEnd?: string;
-  trialEnd?: string | null;
-  cancelAtPeriodEnd?: boolean;
-} | null;
-
-type AuthContextType = {
-  user: { id: string; email: string; name: string } | null;
-  subscription: SubscriptionInfo;
-  isLoading: boolean;
-  logout: () => void;
-};
-
-const AuthContext = createContext<AuthContextType>({
-  user: null,
-  subscription: null,
-  isLoading: true,
-  logout: () => {},
-});
-
-export function useAuth() {
-  return useContext(AuthContext);
-}
-
-function AuthProvider({ children }: { children: React.ReactNode }) {
-  const qc = useQueryClient();
-  const { data, isLoading } = useQuery<{ user: AuthContextType["user"]; subscription: SubscriptionInfo }>({
-    queryKey: ["/api/auth/me"],
-    retry: false,
-    staleTime: 30_000,
-  });
-
-  const logout = () => {
-    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    localStorage.removeItem("dnd_auth_token");
-    qc.clear();
-    window.location.href = "/auth";
-  };
-
-  return (
-    <AuthContext.Provider value={{
-      user: data?.user ?? null,
-      subscription: data?.subscription ?? null,
-      isLoading,
-      logout,
-    }}>
-      {children}
-    </AuthContext.Provider>
-  );
-}
-
 // ── App Gate (auth + subscription check) ─────────────────────────────────
 
 function AppGate({ children }: { children: React.ReactNode }) {
@@ -100,7 +48,7 @@ function AppGate({ children }: { children: React.ReactNode }) {
   const path = window.location.pathname;
 
   // Public paths that don't need auth or subscription
-  const publicPaths = ["/auth", "/paywall", "/checkout/success"];
+  const publicPaths = ["/auth", "/paywall", "/checkout/success", "/terms"];
   if (publicPaths.some((p) => path.startsWith(p))) {
     return <>{children}</>;
   }
@@ -136,6 +84,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/auth" component={AuthPage} />
+      <Route path="/terms" component={Terms} />
       <Route path="/paywall" component={Paywall} />
       <Route path="/checkout/success" component={CheckoutSuccess} />
       <Route path="/account">
@@ -170,6 +119,7 @@ export default function App() {
           <Router />
         </AuthProvider>
         <Toaster />
+        <CookieConsent />
       </TooltipProvider>
     </QueryClientProvider>
   );

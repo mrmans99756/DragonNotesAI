@@ -4,7 +4,11 @@ A full-stack web app for transcribing D&D session recordings and generating AI-p
 
 ## Features
 
-- **User Accounts**: Sign up / sign in with email + password. Social sign-in buttons (Google, Discord, Facebook, Microsoft, Apple) are UI-ready and can be enabled with provider API keys.
+- **User Accounts**: Sign up / sign in with email + password. Google and Apple sign-in work via Replit OIDC. Discord, Facebook, Microsoft buttons show a "requires setup" message.
+- **Cookie Consent**: Banner appears on first visit (800ms delay), stored in localStorage as `dnd_cookie_consent`. Includes link to /terms.
+- **Terms of Service**: Full ToS page at `/terms` (public, no auth required). Linked from cookie consent banner and signup form.
+- **CAPTCHA on Signup**: Math-based challenge (add/subtract/multiply single digits). Refreshes on wrong answer.
+- **ToS Checkbox on Signup**: Must check "I agree to Terms of Service" before account creation.
 - **Subscription Plans** (Stripe):
   - Monthly: $15/month with a **14-day free trial**
   - Yearly: $120/year ($10/month effective, no trial)
