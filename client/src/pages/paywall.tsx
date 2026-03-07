@@ -208,7 +208,7 @@ export default function Paywall() {
           </p>
 
           <p className="text-center text-xs text-muted-foreground mt-4">
-            Supports mp4, mov, mkv, wmv, mp3, wav, flac, aac, m4a, ogg, aiff, alac, wma · Up to 2GB
+            Supports mp4, mov, mkv, wmv, webm, mp3, wav, flac, aac, m4a, ogg, aiff, alac, wma · Up to 2GB
           </p>
         </div>
       </div>
