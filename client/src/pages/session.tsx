@@ -358,6 +358,7 @@ export default function Session() {
                       { value: "claude-sonnet-4-6", label: "Claude Sonnet", desc: "Balanced & detailed", premium: false },
                       { value: "gpt-4o", label: "GPT-4", desc: "Creative & thorough", premium: false },
                       { value: "gpt-5.4", label: "GPT-5.4", desc: "Newest · Most powerful", premium: true },
+                      { value: "claude-opus-4-6", label: "Claude Opus", desc: "Most powerful Claude", premium: true },
                     ] as { value: AIModel; label: string; desc: string; premium: boolean }[]).map((m) => {
                       const locked = m.premium && !isPaid;
                       return (
@@ -371,7 +372,7 @@ export default function Session() {
                               setSelectedModel(m.value);
                             }
                           }}
-                          title={locked ? "Upgrade to access ChatGPT o3" : undefined}
+                          title={locked ? `Upgrade to access ${m.label}` : undefined}
                           className={`relative px-3 py-2 rounded-md border text-sm text-left transition-all ${
                             locked
                               ? "border-border bg-card opacity-50 cursor-pointer"
@@ -439,7 +440,7 @@ export default function Session() {
                   Session Notes
                   {session.model && (
                     <Badge variant="outline" className="text-xs font-normal">
-                      {session.model === "gpt-4o" ? "GPT-4" : session.model === "gpt-5.4" ? "GPT-5.4" : "Claude Sonnet"}
+                      {session.model === "gpt-4o" ? "GPT-4" : session.model === "gpt-5.4" ? "GPT-5.4" : session.model === "claude-opus-4-6" ? "Claude Opus" : "Claude Sonnet"}
                     </Badge>
                   )}
                 </CardTitle>
