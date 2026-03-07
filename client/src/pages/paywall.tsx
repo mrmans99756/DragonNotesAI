@@ -151,7 +151,7 @@ export default function Paywall() {
               </div>
               <div className="mt-2">
                 <Badge variant="secondary" className="text-xs bg-primary/15 text-primary border-primary/20">
-                  save $60
+                  save $60 a year
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5">Billed annually</p>
