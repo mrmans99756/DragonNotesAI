@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, CheckCircle2, Loader2 } from "lucide-react";
+import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
 
 const FEATURES = [
   { icon: Mic, title: "AI Transcription", desc: "Upload any recording up to 2GB — audio or video" },
@@ -12,14 +14,21 @@ const FEATURES = [
   { icon: Download, title: "Export Anywhere", desc: "Download as TXT, PDF, or editable DOCX" },
 ];
 
+type Plan = "monthly" | "yearly";
+
 export default function Paywall() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<Plan>("monthly");
 
-  const handlePurchase = async () => {
+  const handleSubscribe = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/checkout", { method: "POST" });
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: selectedPlan }),
+      });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Failed to start checkout");
@@ -50,14 +59,10 @@ export default function Paywall() {
 
       {/* Main content */}
       <div className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-lg">
+        <div className="w-full max-w-xl">
 
           {/* Hero */}
           <div className="text-center mb-8">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-sm font-medium mb-5">
-              <Shield className="h-3.5 w-3.5" />
-              Monthly subscription
-            </div>
             <h1 className="text-4xl font-bold text-foreground mb-3" style={{ fontFamily: "Playfair Display, serif" }}>
               Unlock Session Chronicle
             </h1>
@@ -67,22 +72,85 @@ export default function Paywall() {
             </p>
           </div>
 
-          {/* Pricing card */}
-          <Card className="border-primary/20 mb-6">
-            <CardContent className="p-6">
-              {/* Price */}
-              <div className="flex items-end gap-2 mb-1">
-                <span className="text-5xl font-bold text-foreground">$15</span>
-                <span className="text-muted-foreground mb-1.5 text-lg">/ month</span>
+          {/* Plan selector */}
+          <div className="grid grid-cols-2 gap-3 mb-5">
+
+            {/* Monthly */}
+            <button
+              data-testid="plan-monthly"
+              onClick={() => setSelectedPlan("monthly")}
+              className={cn(
+                "relative rounded-lg border-2 p-4 text-left transition-all",
+                selectedPlan === "monthly"
+                  ? "border-primary bg-primary/5"
+                  : "border-border bg-card hover:border-primary/40"
+              )}
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <Calendar className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold text-foreground">Monthly</span>
               </div>
-              <p className="text-sm text-muted-foreground mb-6">
-                Billed monthly. Cancel anytime from your Stripe billing portal.
-              </p>
+              <div className="flex items-end gap-1">
+                <span className="text-2xl font-bold text-foreground">$15</span>
+                <span className="text-muted-foreground text-sm mb-0.5">/ mo</span>
+              </div>
+              <div className="mt-2">
+                <Badge variant="secondary" className="text-xs bg-green-500/15 text-green-400 border-green-500/20">
+                  14-day free trial
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-1.5">No charge for 14 days</p>
+            </button>
 
-              <Separator className="mb-6" />
+            {/* Yearly */}
+            <button
+              data-testid="plan-yearly"
+              onClick={() => setSelectedPlan("yearly")}
+              className={cn(
+                "relative rounded-lg border-2 p-4 text-left transition-all",
+                selectedPlan === "yearly"
+                  ? "border-primary bg-primary/5"
+                  : "border-border bg-card hover:border-primary/40"
+              )}
+            >
+              <div className="absolute -top-2.5 right-3">
+                <Badge className="text-xs bg-primary text-primary-foreground px-2">
+                  <Star className="h-2.5 w-2.5 mr-1" />
+                  Best Value
+                </Badge>
+              </div>
+              <div className="flex items-center gap-2 mb-2">
+                <Scroll className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold text-foreground">Yearly</span>
+              </div>
+              <div className="flex items-end gap-1">
+                <span className="text-2xl font-bold text-foreground">$120</span>
+                <span className="text-muted-foreground text-sm mb-0.5">/ yr</span>
+              </div>
+              <div className="mt-2">
+                <Badge variant="secondary" className="text-xs bg-primary/15 text-primary border-primary/20">
+                  $10/mo — save $60
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-1.5">Billed annually</p>
+            </button>
+          </div>
 
-              {/* Features */}
-              <div className="space-y-3.5 mb-6">
+          {/* Details card */}
+          <Card className="border-border mb-5">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-sm font-medium text-foreground">
+                  {selectedPlan === "monthly" ? "Monthly plan" : "Yearly plan"}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  {selectedPlan === "monthly"
+                    ? "Free for 14 days, then $15/month"
+                    : "$120/year · $10/month"}
+                </span>
+              </div>
+              <Separator className="mb-4" />
+              <div className="space-y-3">
                 {FEATURES.map(({ icon: Icon, title, desc }) => (
                   <div key={title} className="flex items-start gap-3">
                     <div className="mt-0.5 p-1.5 rounded-md bg-primary/10 shrink-0">
@@ -95,30 +163,31 @@ export default function Paywall() {
                   </div>
                 ))}
               </div>
-
-              <Button
-                className="w-full"
-                size="lg"
-                onClick={handlePurchase}
-                disabled={loading}
-                data-testid="button-purchase"
-              >
-                {loading ? (
-                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Redirecting to checkout...</>
-                ) : (
-                  <><Sparkles className="h-4 w-4 mr-2" />Subscribe — $15/month</>
-                )}
-              </Button>
-
-              <p className="text-center text-xs text-muted-foreground mt-3 flex items-center justify-center gap-1">
-                <Shield className="h-3 w-3" />
-                Secure payment via Stripe
-              </p>
             </CardContent>
           </Card>
 
-          {/* Supported formats note */}
-          <p className="text-center text-xs text-muted-foreground">
+          <Button
+            className="w-full"
+            size="lg"
+            onClick={handleSubscribe}
+            disabled={loading}
+            data-testid="button-subscribe"
+          >
+            {loading ? (
+              <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Redirecting to checkout...</>
+            ) : selectedPlan === "monthly" ? (
+              <><Sparkles className="h-4 w-4 mr-2" />Start Free Trial — then $15/month</>
+            ) : (
+              <><Sparkles className="h-4 w-4 mr-2" />Subscribe — $120/year</>
+            )}
+          </Button>
+
+          <p className="text-center text-xs text-muted-foreground mt-3 flex items-center justify-center gap-1">
+            <Shield className="h-3 w-3" />
+            Secure payment via Stripe · Cancel anytime
+          </p>
+
+          <p className="text-center text-xs text-muted-foreground mt-4">
             Supports mp4, mov, mkv, wmv, mp3, wav, flac, aac, m4a, ogg, aiff, alac, wma · Up to 2GB
           </p>
         </div>
