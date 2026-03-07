@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star, AlertCircle, Files, ArrowLeft } from "lucide-react";
+import { Scroll, Sparkles, Shield, Download, Mic, BookOpen, Loader2, Calendar, Star, AlertCircle, Files, ArrowLeft, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -24,6 +24,7 @@ export default function Paywall() {
   const hitLimit = new URLSearchParams(window.location.search).get("reason") === "limit";
   const [loading, setLoading] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<Plan>("monthly");
+  const [showExitDialog, setShowExitDialog] = useState(false);
 
   const handleSubscribe = async () => {
     setLoading(true);
@@ -63,7 +64,7 @@ export default function Paywall() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate("/")}
+            onClick={() => setShowExitDialog(true)}
             data-testid="button-home"
             className="text-muted-foreground hover:text-foreground"
           >
@@ -226,6 +227,56 @@ export default function Paywall() {
           </p>
         </div>
       </div>
+
+      {/* Exit-intent confirmation dialog */}
+      {showExitDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          data-testid="dialog-exit"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowExitDialog(false); }}
+        >
+          <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-sm mx-4 p-6 space-y-5">
+            <div className="flex items-center gap-2">
+              <Scroll className="h-5 w-5 text-primary shrink-0" />
+              <h3 className="font-semibold text-foreground text-lg">Before you go...</h3>
+            </div>
+
+            <div>
+              <p className="text-sm text-muted-foreground mb-3">You'll be missing out on:</p>
+              <ul className="space-y-2">
+                {[
+                  "GPT-5.4 — OpenAI's most powerful model",
+                  "Claude Opus 4.6 — Most powerful Claude",
+                  "Upload up to 2GB with no cooldown",
+                  "Upload up to 3 recordings at once",
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2 text-sm text-foreground">
+                    <Lock className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <Button
+              className="w-full"
+              onClick={() => setShowExitDialog(false)}
+              data-testid="button-stay-upgrade"
+            >
+              <Sparkles className="h-4 w-4 mr-2" />
+              Stay & Upgrade
+            </Button>
+
+            <button
+              className="w-full text-center text-sm text-muted-foreground hover:text-foreground transition-colors"
+              onClick={() => navigate("/")}
+              data-testid="button-confirm-back"
+            >
+              Go back anyway
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
